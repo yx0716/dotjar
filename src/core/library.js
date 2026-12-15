@@ -294,7 +294,7 @@ function renderNote(note, T) {
           <div class="md">${note.html}</div>
           <p class="src">
             ${l.obsidian ? `<a href="${esc(l.obsidian)}">${esc(T.libObsidian)}</a>` : ""}
-            <a href="${esc(l.file)}">${esc(T.libMarkdown)}</a>
+            <a href="${esc(l.file)}" data-reveal="${esc(note.file)}">${esc(T.libMarkdown)}</a>
             ${from}
             <button class="rm" type="button" data-file="${esc(note.file)}" hidden>${esc(T.libRemove)}</button>
           </p>
@@ -303,12 +303,12 @@ function renderNote(note, T) {
 }
 
 // Something an agent wrote on its own, unfolded the same way as a kept note.
-function renderPointer(p, T) {
+function renderPointer(p, T, anchorId) {
   const part = p.part;
   const where = p.name && part.title !== p.name ? T.libPointer(p.name) : T.libPointerPlain;
   const l = part.gone ? null : links(p.file);
   return `
-      <article class="item note by-agent" id="${markdown.anchorFor(p.file)}" data-kind="${p.kind}" data-by="agent">
+      <article class="item note by-agent" id="${anchorId}" data-kind="${p.kind}" data-by="agent">
         <details>
           <summary>
             <i class="dot"></i>
@@ -318,7 +318,7 @@ function renderPointer(p, T) {
           <div class="md">${part.gone ? `<p>${esc(T.libGone)}</p>` : part.html}${part.cut ? `<p class="more">${esc(T.libCut)}</p>` : ""}</div>
           <p class="src">
             ${l && l.obsidian ? `<a href="${esc(l.obsidian)}">${esc(T.libObsidian)}</a>` : ""}
-            ${l ? `<a href="${esc(l.file)}">${esc(T.libMarkdown)}</a>` : ""}
+            ${l ? `<a href="${esc(l.file)}" data-reveal="${esc(p.file)}">${esc(T.libMarkdown)}</a>` : ""}
             <span>${esc(config.tildify(p.file))}</span>
             <button class="rm" type="button" data-file="${esc(p.file)}" hidden>${esc(T.libHide)}</button>
           </p>
@@ -335,14 +335,24 @@ function renderPage(model, now = new Date()) {
   const totals = Object.fromEntries(KINDS.map((k) => [k, 0]));
   for (const d of model.days) for (const x of [...d.notes, ...d.pointers]) totals[x.kind]++;
 
+  const usedIds = new Set();
+  for (const d of model.days) for (const n of d.notes) usedIds.add(markdown.anchorFor(n.file));
   const days = model.days
     .map((d) => {
       const [date, weekday] = T.libDay(d.day);
+      const ptrHtml = d.pointers
+        .map((p) => {
+          const baseId = markdown.anchorFor(p.file);
+          const anchorId = usedIds.has(baseId) ? `${baseId}-${d.day}` : baseId;
+          usedIds.add(anchorId);
+          return renderPointer(p, T, anchorId);
+        })
+        .join("");
       return `
     <section class="day">
       <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
       ${d.notes.map((n) => renderNote(n, T)).join("")}
-      ${d.pointers.map((p) => renderPointer(p, T)).join("")}
+      ${ptrHtml}
     </section>`;
     })
     .join("");
@@ -365,14 +375,14 @@ function renderPage(model, now = new Date()) {
 <title>${esc(T.library)}</title>
 <style>${LIBRARY_CSS}</style>
 </head>
-<body data-removed="${esc(T.libRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}">
+<body data-removed="${esc(T.libRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
 <header class="top">
   <h1>${esc(T.library)}</h1>
   <p class="sum">${esc(T.libSummary(model.notes, model.pointers))}${gap}${esc(stamp)}</p>
   ${renderChart(model, today, T)}
 </header>
 <nav class="bar">
-  <input id="q" type="search" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
+  <input id="q" type="search" aria-label="${esc(T.libSearch)}" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
   <div class="chips">${chips}<button class="chip" type="button" data-by="you" aria-pressed="false">${esc(T.onlyMine)}</button></div>
 </nav>
 <main>
@@ -546,6 +556,7 @@ summary .dot{align-self:start;margin-top:.5em}
 .md pre{padding:12px 14px;border-radius:12px;background:var(--fill);overflow-x:auto}
 .md pre code{padding:0;background:none}
 .md strong{font-weight:500;color:var(--k,var(--ink))}
+.md .wikilink{padding:0 5px;border-radius:5px;background:var(--fill);color:var(--k,var(--lesson))}
 .md blockquote{padding:10px 16px;border-left:3px solid var(--k,var(--line));border-radius:0 12px 12px 0;background:color-mix(in srgb,var(--k,transparent) 9%,transparent);color:var(--ink)}
 .md blockquote>:last-child{margin-bottom:0}
 .md .table{margin:0 0 .9em;overflow-x:auto}
@@ -575,7 +586,10 @@ const LIBRARY_JS = `
   var items = [].slice.call(document.querySelectorAll(".item"));
   var days = [].slice.call(document.querySelectorAll(".day"));
   var none = document.querySelector(".none");
-  var texts = items.map(function (el) { return el.textContent.toLowerCase(); });
+  var texts = items.map(function (el) {
+    var parts = [el.querySelector(".t"), el.querySelector(".p"), el.querySelector(".md")];
+    return parts.map(function (n) { return n ? n.textContent : ""; }).join(" ").toLowerCase();
+  });
   function apply() {
     var words = q.value.toLowerCase().split(/\\s+/).filter(Boolean);
     var kinds = chips.filter(function (c) { return c.dataset.kind && c.getAttribute("aria-pressed") === "true"; }).map(function (c) { return c.dataset.kind; });
@@ -614,8 +628,16 @@ const LIBRARY_JS = `
   window.addEventListener("hashchange", reveal);
   reveal();
 
-  // Served by dotjar (not opened as a file): things can be taken out again.
-  if (location.protocol !== "http:") return;
+  // Served by dotjar (not opened as a file): things can be revealed in Finder or taken out again.
+  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  var revealLabel = document.body.dataset.revealLabel;
+  [].slice.call(document.querySelectorAll("a[data-reveal]")).forEach(function (a) {
+    if (revealLabel) a.textContent = revealLabel;
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      call("reveal", a.dataset.reveal).catch(function (err) { say(err.message, false); });
+    });
+  });
   var snack = document.querySelector(".snack");
   var last = null;
   var timer = null;

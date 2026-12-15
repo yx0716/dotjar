@@ -52,9 +52,20 @@
     calendar: (month) => call("calendar", month),
     usage: (day) => call("usage", day),
     startDistill: (days) => call("startDistill", days),
+    startProjectRetro: (projectId, days) => call("startProjectRetro", projectId, days),
+    projectRetro: (projectId, days) => call("projectRetro", projectId, days),
+    projects: (days) => call("projects", days),
+    projectDetail: (projectId, days) => call("projectDetail", projectId, days),
+    applyRulePatch: (projectId, patchId, opts) => call("applyRulePatch", projectId, patchId, opts),
+    undoRulePatch: (projectId, patchId) => call("undoRulePatch", projectId, patchId),
+    skipRulePatch: (projectId, patchId) => call("skipRulePatch", projectId, patchId),
+    saveProjectRetro: (projectId, payload) => call("saveProjectRetro", projectId, payload),
+    cancelJob: (id) => call("cancelJob", id),
     jobStatus: (id) => call("jobStatus", id),
     distilling: () => call("distilling"),
     setEngine: (id) => call("setEngine", id),
+    settings: () => call("settings"),
+    saveSettings: (patch) => call("saveSettings", patch),
     restart: () => call("restart"),
     rest: (beat) => call("rest", beat),
     restRecap: () => call("restRecap"),
@@ -80,7 +91,8 @@
     },
     chooseDepositDir: async (current) => {
       const dir = window.prompt(say("笔记存到哪个文件夹？填完整路径", "Folder for kept notes (full path)"), current || "");
-      return dir && dir.trim() ? call("setDepositDir", dir) : call("today");
+      if (dir == null || !dir.trim()) return null;
+      return call("setDepositDir", dir.trim());
     },
     reveal: (file) => call("reveal", file),
     library: async (anchor) => {

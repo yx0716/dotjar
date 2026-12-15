@@ -23,6 +23,7 @@
     stage: $("stage"),
     status: $("status"),
     engine: $("pick-engine"),
+    settings: $("open-settings"),
     library: $("open-library"),
     close: $("put-away"),
     rest: $("rest"),
@@ -31,12 +32,13 @@
   };
 
   // A four-pointed star about the origin, one unit from centre to tip.
-  const STAR = "M0,-1 C0.07,-0.28 0.28,-0.07 1,0 C0.28,0.07 0.07,0.28 0,1 C-0.07,0.28 -0.28,0.07 -1,0 C-0.28,-0.07 -0.07,-0.28 0,-1 Z";
-  // The jar that kept stars go into, a net for going through the day, and a
-  // moon for the rests.
+  const STAR = window.DotjarGalaxy.STAR;
+  // The jar that kept stars go into, a net for going through the day, a moon
+  // for the rests, and a gear for preferences.
   const JAR = `<svg class="ico" viewBox="0 0 20 22" aria-hidden="true"><rect x="5.2" y="1" width="9.6" height="3.2" rx="1.2"/><path d="M4.4 6.2h11.2c1.6 1 2.4 2.4 2.4 4.2v6.6a3.2 3.2 0 0 1-3.2 3.2H5.2A3.2 3.2 0 0 1 2 17v-6.6c0-1.8.8-3.2 2.4-4.2z"/><path class="in s1" d="M6.9 11.6l.55 1.45 1.45.55-1.45.55L6.9 15.6l-.55-1.45-1.45-.55 1.45-.55z"/><path class="in s2" d="M12.6 9l.45 1.15 1.15.45-1.15.45L12.6 12.2l-.45-1.15L11 10.6l1.15-.45z"/><path class="in s3" d="M11.4 14.4l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>`;
   const NET = `<svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.4" cy="7.4" r="5.6"/><path d="M11.5 11.5l5 5M2.6 5.4h9.6M2.6 9.4h9.6M5.4 2.4v10M9.4 2.4v10"/></svg>`;
   const MOON = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.4A7 7 0 0 1 7.6 4 7 7 0 1 0 16 12.4z"/></svg>`;
+  const GEAR = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.7"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/><circle cx="10" cy="10" r="5.6"/></svg>`;
 
   const params = new URLSearchParams(location.search);
   const growthStore = window.DotjarGrowth.createStore(() => window.localStorage, `dotjar.growth.read.v1${!host || host.demo ? ".demo" : ""}`);
@@ -54,8 +56,9 @@
     meta: { engine: "claude-cli", engineModel: "", engines: [], hotkey: "Alt+Shift+S", captureHotkey: "Alt+Shift+C", mac: true },
     phase: "loading", // loading | ready | distilling
     error: null,
-    // today: the day at a glance · open: candidates, one at a time · settled: what is kept
-    tab: ["open", "settled"].includes(params.get("view")) ? params.get("view") : "today",
+    errorCode: "",
+    // today: the day at a glance · projects: cross-day campaign retro · open: candidates · settled: what is kept
+    tab: ["projects", "open", "settled"].includes(params.get("view")) ? params.get("view") : "today",
     focusId: null,
     toast: null, // { text, undoId }
     distillStart: 0,
@@ -65,6 +68,7 @@
     // The calendar under the date: which month it shows, what it knows, what is ticked.
     cal: { open: false, month: "", data: null, loading: false, ticked: new Set() },
     job: null,
+    projectJob: null,
     preview: [],
     batch: null, // { done, total, day } while picked days are being gone through
   };
@@ -160,37 +164,34 @@
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  // One question asked, as a point of light: a small bright heart with a
-  // soft glow round it, and on the brightest a faint glint. Drawn as a flat
-  // disc, a few dozen of them look like flecks of dust on the glass.
-  const SPECK_LIGHT = [["white", "#fff"], ["cool", "#cfe0ff"], ["warm", "#ffeccf"]]
-    .map(
-      ([name, colour]) =>
-        `<radialGradient id="speck-${name}"><stop offset="0" stop-color="#fff"/><stop offset="0.22" stop-color="${colour}" stop-opacity="0.95"/>` +
-        `<stop offset="0.36" stop-color="${colour}" stop-opacity="0.3"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></radialGradient>`
-    )
-    .join("");
-
-  function speck(x, y, heart, rnd) {
-    const f = (n) => n.toFixed(1);
-    const tone = ["white", "white", "white", "cool", "warm"][Math.floor(rnd() * 5)];
-    const level = Math.floor(rnd() * 3);
-    const twinkles = rnd() < 0.16 ? " tw" : "";
-    const glint = level === 2 && heart > 1.15 ? `<path class="glint" d="${STAR}" transform="translate(${f(x)} ${f(y)}) scale(${f(heart * 2.8)})"/>` : "";
-    return `<g class="s${level}${twinkles}"><circle cx="${f(x)}" cy="${f(y)}" r="${f(heart * 3.4)}" fill="url(#speck-${tone})"/>${glint}</g>`;
+  function openSettings() {
+    if (!window.DotjarSettings || !api.settings) return;
+    window.DotjarSettings.open(api, {
+      onSaved: async () => {
+        await refresh();
+        if (projectsWorkbench && state.tab === "projects") projectsWorkbench.refresh();
+      },
+    });
   }
 
-  // The colours the river is painted in, the last of them its bright middle.
-  // They live in the stylesheet with the rest of the palette, so that the
-  // river changes with the sky when the system goes from light to dark.
-  function riverTints() {
-    const css = getComputedStyle(document.documentElement);
-    const rgb = (text) => String(text).trim().split(/\s+/).join(",");
-    const valid = (c) => /^\d+,\d+,\d+$/.test(c);
-    const body = css.getPropertyValue("--river").split(",").map(rgb).filter(valid);
-    const core = rgb(css.getPropertyValue("--river-core"));
-    return [...(body.length ? body : ["142,156,255"]), valid(core) ? core : "214,216,255"];
-  }
+  const projectsWorkbench = window.DotjarProjects
+    ? window.DotjarProjects.createWorkbench({
+        api,
+        stage: el.stage,
+        getT: () => T,
+        esc,
+        renderMarkdown,
+        toast,
+        errorText,
+        openSettings,
+        openLibrary: (anchor) => openLibrary(anchor),
+        isActive: () => state.tab === "projects",
+        onJobState: (job) => {
+          state.projectJob = job;
+          renderStatus();
+        },
+      })
+    : null;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pause = (ms) => sleep(reducedMotion() ? 0 : ms);
@@ -220,6 +221,8 @@
     const v = state.view;
     document.title = T.title;
     document.documentElement.lang = T.lang === "zh" ? "zh-CN" : "en";
+    el.cal.setAttribute("aria-label", T.pickDay);
+    el.restPop.setAttribute("aria-label", T.restSet);
     // The jar, with how many stars it holds by now.
     const jar = (v && v.jar) || { total: 0, week: 0 };
     el.library.innerHTML = `${JAR}<span class="lbl">${esc(T.library)}</span>${jar.total ? `<b>${jar.total}</b>` : ""} <kbd>L</kbd>`;
@@ -227,6 +230,14 @@
     if (state.bumpJar) el.library.querySelector("b") && el.library.querySelector("b").classList.add("is-bumped");
     state.bumpJar = false;
     renderRestButton();
+    if (el.settings) {
+      const canSet = Boolean(api.settings && window.DotjarSettings);
+      el.settings.hidden = !canSet;
+      if (canSet) {
+        el.settings.innerHTML = `${GEAR}<span class="lbl">${esc(T.settingsBtn)}</span>`;
+        el.settings.title = T.openSettings;
+      }
+    }
     // Offered only when there is a choice: more than one engine on this machine.
     const choices = usableEngines();
     el.engine.hidden = choices.length < 2;
@@ -245,8 +256,12 @@
     el.tabs.hidden = false;
     const tab = (id, label, n, key) =>
       `<button class="tab" type="button" role="tab" data-tab="${id}" aria-selected="${state.tab === id}" title="${esc(T.tabHint(key))}">${label}${n === null ? "" : `<b>${n}</b>`}</button>`;
-    el.tabs.innerHTML = tab("today", esc(T.tabToday), null, "1") + tab("open", esc(T.tabOpen), candidates().length, "2") + tab("settled", esc(T.tabDone), settledRows().length, "3");
-    if (state.bump) el.tabs.querySelector('.tab[data-tab="settled"] b').classList.add("is-bumped");
+    el.tabs.innerHTML =
+      tab("today", esc(T.tabToday), null, "1") +
+      (projectsWorkbench ? tab("projects", esc(T.tabProjects), null, "2") : "") +
+      tab("open", esc(T.tabOpen), candidates().length, projectsWorkbench ? "3" : "2") +
+      tab("settled", esc(T.tabDone), settledRows().length, projectsWorkbench ? "4" : "3");
+    if (state.bump) el.tabs.querySelector('.tab[data-tab="settled"] b')?.classList.add("is-bumped");
     state.bump = false;
   }
 
@@ -388,16 +403,26 @@
       }
       return;
     }
+    if (state.tab === "projects" && projectsWorkbench) {
+      return projectsWorkbench.enter(state.projectJob);
+    }
     if (state.switching) {
       return lead(T.switchingTo(T.date(state.switching)), `<p class="lead-text">${esc(T.switchingText)}</p>${reading()}`);
     }
     const readable = candidates().length || v.kept.length || (v.tasks && v.tasks.length);
+    const cancelBtn = api.cancelJob ? `<div class="card-foot"><button class="btn" type="button" data-act="cancelJob">${esc(T.cancel)}</button></div>` : "";
     if (state.phase === "distilling" && !readable && state.tab !== "settled") {
-      if (state.batch) return lead(T.batching, `<p class="lead-text">${esc(T.batchText(state.batch.total))}</p>${fishing()}`);
-      return lead(T.distilling, `<p class="lead-text">${esc(T.distillingText(engineInline()))}</p>${fishing()}`);
+      if (state.batch) return lead(T.batching, `<p class="lead-text">${esc(T.batchText(state.batch.total))}</p>${fishing()}${cancelBtn}`);
+      return lead(T.distilling, `<p class="lead-text">${esc(T.distillingText(engineInline()))}</p>${fishing()}${cancelBtn}`);
     }
     if (state.error && !readable) {
-      return lead(T.distillFail, `<p class="lead-error">${esc(state.error)}</p><div class="card-foot"><button class="btn primary" type="button" data-act="distill">${esc(T.retry)} <kbd>↵</kbd></button></div>`);
+      const needsConfig = ["NO_CLI", "NO_CODEX", "NO_API"].includes(state.errorCode) && api.settings && window.DotjarSettings;
+      return lead(
+        T.distillFail,
+        `<p class="lead-error">${esc(state.error)}</p><div class="card-foot"><button class="btn primary" type="button" data-act="distill">${esc(T.retry)} <kbd>↵</kbd></button>${
+          needsConfig ? `<button class="btn" type="button" data-act="settings">${esc(T.openSettings)}</button>` : ""
+        }</div>`
+      );
     }
     if (state.tab === "settled") return renderSettled();
     if (state.tab === "today" && v.tasks && v.tasks.length) return renderOverview(v);
@@ -407,17 +432,22 @@
       // Nothing of their own to look at yet: the made-up day shows what a
       // full one is like.
       const demo = inBrowser ? `<a class="btn" href="/?demo">${esc(T.demoLink)}</a>` : "";
+      const pasteKey = state.meta.mac ? "⌘V" : "Ctrl+V";
       return lead(
         T.nothingYet,
-        `<p class="lead-text">${esc(T.pasteText(state.meta.captureHotkey ? keyLabel(state.meta.captureHotkey) : ""))}</p>
-         <div class="card-foot"><button class="btn" type="button" data-act="paste">${esc(T.pasteBtn)} <kbd>⌘V</kbd></button>${demo}</div>`
+        `<p class="lead-text">${esc(T.pasteText(state.meta.captureHotkey ? keyLabel(state.meta.captureHotkey) : pasteKey))}</p>
+         <div class="card-foot"><button class="btn" type="button" data-act="paste">${esc(T.pasteBtn)} <kbd>${esc(pasteKey)}</kbd></button>${demo}${
+           projectsWorkbench ? `<button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>` : ""
+         }</div>`
       );
     }
     if (!v.distilledAt) {
       return lead(
         T.roughTitle,
         `<p class="lead-text">${esc(T.notYetText(engineInline()))}</p>
-         <div class="card-foot"><button class="btn primary" type="button" data-act="distill">${NET}${esc(T.distill)} <kbd>↵</kbd></button></div>`
+         <div class="card-foot"><button class="btn primary" type="button" data-act="distill">${NET}${esc(T.distill)} <kbd>↵</kbd></button>${
+           projectsWorkbench ? `<button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>` : ""
+         }</div>`
       );
     }
     if (v.kept.length || v.skipped) {
@@ -427,7 +457,9 @@
       return lead(
         T.decidedTitle,
         `<p class="lead-text">${esc(T.decided(v.kept.length, v.skipped))}${jar ? ` ${esc(jar)}` : ""}</p>${next}
-         <div class="card-foot"><button class="btn" type="button" data-act="library">${JAR}${esc(T.openLib(T))} <kbd>L</kbd></button></div>`
+         <div class="card-foot"><button class="btn" type="button" data-act="library">${JAR}${esc(T.openLib(T))} <kbd>L</kbd></button>${
+           projectsWorkbench ? `<button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>` : ""
+         }</div>`
       );
     }
     lead(T.nothingTitle, `<p class="lead-text">${esc(T.nothingText)}</p>`);
@@ -542,9 +574,20 @@
       const secs = Math.max(0, Math.round((Date.now() - state.distillStart) / 1000));
       const count = candidates().filter((item) => item.preview).length;
       const status = state.batch ? T.batchStatus(state.batch.done, state.batch.total, T.date(state.batch.day)) : T.distillingStatus(secs);
-      el.status.innerHTML = `<span>${esc(status)}</span>${count ? `<button class="link" type="button" data-act="preview">${esc(T.previewCount(count))}</button>` : ""}`;
+      const timerNode = el.status.querySelector("[data-distill-timer]");
+      const stamp = `${count}|${Boolean(api.cancelJob)}`;
+      if (timerNode && el.status.dataset.distillStamp === stamp) {
+        timerNode.textContent = status;
+        return;
+      }
+      el.status.dataset.distillStamp = stamp;
+      el.status.innerHTML =
+        `<span data-distill-timer>${esc(status)}</span>` +
+        (count ? `<button class="link" type="button" data-act="preview">${esc(T.previewCount(count))}</button>` : "") +
+        (api.cancelJob ? `<button class="link" type="button" data-act="cancelJob">${esc(T.cancel)}</button>` : "");
       return;
     }
+    delete el.status.dataset.distillStamp;
     const parts = [];
     if (state.error) parts.push(`<span class="is-warn">${esc(T.distillFail)}：${esc(state.error)}</span>`);
     if (!host && /^https?:$/.test(location.protocol)) parts.push(`<span>${esc(T.demoNote)}</span><a class="link" href="/">${esc(T.backToToday)}</a>`);
@@ -600,6 +643,7 @@
       title = v.distilledAt ? T.roughTitleDone(v.stats.projects || v.tasks.length) : T.overviewRough(v.stats.sessions || v.tasks.length);
       key = `<span>${esc(T.roughKey)}</span>`;
       foot = `<button class="btn primary" type="button" data-act="distill">${NET}${esc(v.distilledAt ? T.distillAgain : T.distill)} <kbd>↵</kbd></button>`;
+      if (projectsWorkbench) foot += ` <button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>`;
     } else {
       const found = (v.dots || []).filter((d) => d.status !== "skipped").length;
       title = T.overviewTitle(v.tasks.length, found);
@@ -613,8 +657,15 @@
         : `<button class="btn" type="button" data-act="library">${JAR}${esc(T.openLib(T))} <kbd>L</kbd></button>`;
       // Work kept coming after the last pass: offer to pick up what is new.
       if (v.turnsSince) foot += ` <button class="btn" type="button" data-act="distill">${esc(T.refreshNew(v.turnsSince))} <kbd>R</kbd></button>`;
+      if (projectsWorkbench) foot += ` <button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>`;
     }
     const growth = renderGrowth(v);
+    const needsConfig = ["NO_CLI", "NO_CODEX", "NO_API"].includes(state.errorCode) && api.settings && window.DotjarSettings;
+    const errBanner = state.error
+      ? `<div class="error-banner" role="alert"><span>${esc(state.error)}</span>${
+          needsConfig ? `<button class="btn" type="button" data-act="settings">${esc(T.openSettings)}</button>` : ""
+        }</div>`
+      : "";
     if (overviewPage.day !== v.day) overviewPage = { day: v.day, index: 0 };
     const stageStyle = getComputedStyle(el.stage);
     const availableWidth = el.stage.clientWidth - parseFloat(stageStyle.paddingLeft) - parseFloat(stageStyle.paddingRight);
@@ -631,6 +682,7 @@
       <section class="overview">
         ${v.tasksAreRough ? `<p class="epigraph">${esc(T.epigraph)}</p>` : ""}
         <h2 class="overview-title">${esc(title)}</h2>
+        ${errBanner}
         ${growth}
         ${arrivingCards}
         <div class="overview-guide"><span>${esc(T.overviewHint)}</span>
@@ -651,7 +703,12 @@
     const room = el.stage.clientHeight - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom) - overview.scrollHeight;
     const flow = overview.querySelector(".flow");
     const wide = flow.clientWidth >= 760;
-    drawGalaxy(flow, page.tasks, v.activity, page.dots, arriving, Math.min(wide ? 500 : 600, Math.max(wide ? 380 : 300, room - 4)));
+    window.DotjarGalaxy.drawGalaxy(flow, page.tasks, v.activity, page.dots, arriving, Math.min(wide ? 500 : 600, Math.max(wide ? 380 : 300, room - 4)), {
+      T,
+      esc,
+      reducedMotion,
+      isResting: () => !el.rest.hidden,
+    });
   }
 
   function renderGrowth(v) {
@@ -737,32 +794,6 @@
     }
   }
 
-  // Minutes into the work day for "HH:MM"; small hours belong to the day before.
-  function minutesOf(hhmm) {
-    const m = /^(\d{2}):(\d{2})$/.exec(hhmm || "");
-    if (!m) return null;
-    const v = Number(m[1]) * 60 + Number(m[2]);
-    return v < 240 ? v + 1440 : v;
-  }
-
-  function hhmmOf(minutes) {
-    const v = Math.round(minutes) % 1440;
-    return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
-  }
-
-  function overviewTaskLabel(p, side) {
-    const t = p.t;
-    const when = t?.from ? (t.to && t.to !== t.from ? `${t.from}–${t.to}` : t.from) : "";
-    const title = t ? t.title : T.overviewLoose;
-    const index = t ? t.overviewIndex : -1;
-    const count = p.dots.filter((d) => d.status !== "skipped").length;
-    return `<div class="flow-item is-${side}"><button class="flow-task" type="button" data-act="task" data-index="${index}" aria-haspopup="dialog">
-      ${when ? `<span class="flow-time">${esc(when)}</span>` : ""}
-      <span class="flow-title">${esc(title)}</span>
-      <span class="flow-count">${esc(T.overviewStars(count))}<span aria-hidden="true"> ›</span></span>
-    </button></div>`;
-  }
-
   function openTask(index) {
     const v = state.view;
     const task = v.tasks[index];
@@ -773,21 +804,41 @@
     dialog.className = "update-dialog task-dialog";
     dialog.setAttribute("aria-labelledby", "task-detail-title");
     const when = task?.from ? [task.from, task.to !== task.from ? task.to : null].filter(Boolean).join("–") : "";
-    const meta = task ? [when, task.project, Number.isFinite(task.asks) ? T.asks(task.asks) : null].filter(Boolean).join(" · ") : T.dotsLoose(dots.length);
-    const details = task?.share ? [[T.you, task.human, "you"], [T.ai, task.ai, "ai"], [T.doubt, task.doubt, "doubt"]]
-      .filter(([, text]) => text).map(([label, text, kind]) => `<p class="task-detail-line"><b class="who is-${kind}">${esc(label)}</b><span>${esc(text)}</span></p>`).join("") : "";
+    const stateLabel = task?.state && T.recapCols[task.state] ? T.recapCols[task.state] : null;
+    const meta = task
+      ? [when, task.project, task.agent, stateLabel, Number.isFinite(task.asks) ? T.asks(task.asks) : null].filter(Boolean).join(" · ")
+      : T.dotsLoose(dots.length);
+    const lines = task?.share
+      ? [[T.you, task.human, "you"], [T.ai, task.ai, "ai"], [T.doubt, task.doubt, "doubt"]]
+      : [[T.you, task?.lastAsk, "you"], [T.ai, task?.lastReply, "ai"]];
+    const details = lines
+      .filter(([, text]) => text)
+      .map(([label, text, kind]) => `<p class="task-detail-line"><b class="who is-${kind}">${esc(label)}</b><span>${esc(text)}</span></p>`)
+      .join("");
+    const starsBlock = !v.tasksAreRough || dots.length
+      ? `<h3>${esc(T.overviewRelated)}</h3>${
+          dots.length
+            ? `<ul class="task-stars">${dots
+                .map((d) => {
+                  const actionable = d.status === "open" || (d.status === "kept" && d.file);
+                  const content = `<span class="task-star-kind" data-kind="${esc(d.kind)}">✦ ${esc(T.kinds[d.kind] || d.kind)}</span><span>${esc(d.title)}</span><span class="task-star-status">${esc(d.status === "open" ? T.tabOpen : d.status === "kept" ? T.tabDone : T.overviewSkipped)}</span>`;
+                  return `<li>${actionable ? `<button type="button" data-task-dot="${esc(d.id)}">${content}</button>` : `<div>${content}</div>`}</li>`;
+                })
+                .join("")}</ul>`
+            : `<p class="task-meta">${esc(T.overviewNoStars)}</p>`
+        }`
+      : "";
     dialog.innerHTML = `<button class="update-action update-close" type="button" data-task-close>${esc(T.overviewClose)}</button>
       <p class="task-meta">${esc(meta)}</p><h2 id="task-detail-title">${esc(task ? task.title : T.overviewLoose)}</h2>
-      ${details}<h3>${esc(T.overviewRelated)}</h3>
-      ${dots.length ? `<ul class="task-stars">${dots.map((d) => {
-        const actionable = d.status === "open" || (d.status === "kept" && d.file);
-        const content = `<span class="task-star-kind" data-kind="${esc(d.kind)}">✦ ${esc(T.kinds[d.kind] || d.kind)}</span><span>${esc(d.title)}</span><span class="task-star-status">${esc(d.status === "open" ? T.tabOpen : d.status === "kept" ? T.tabDone : T.overviewSkipped)}</span>`;
-        return `<li>${actionable ? `<button type="button" data-task-dot="${esc(d.id)}">${content}</button>` : `<div>${content}</div>`}</li>`;
-      }).join("")}</ul>` : `<p class="task-meta">${esc(T.overviewNoStars)}</p>`}`;
+      ${details}${starsBlock}`;
     dialog.addEventListener("click", (event) => {
-      if (event.target.closest("[data-task-close]")) dialog.close();
+      if (event.target.closest("[data-task-close]")) return dialog.close();
       const dot = event.target.closest("[data-task-dot]");
-      if (dot) { dialog.close(); openDot(dot.dataset.taskDot); }
+      if (dot) { dialog.close(); openDot(dot.dataset.taskDot); return; }
+      if (event.target === dialog) {
+        const r = dialog.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+      }
     });
     dialog.addEventListener("keydown", (event) => event.stopPropagation());
     dialog.addEventListener("close", () => { dialog.remove(); if (focus?.isConnected) focus.focus(); });
@@ -803,788 +854,7 @@
     target?.focus({ preventScroll: true });
   }
 
-  // Wide windows: the galaxy belongs to the whole sky, with time flowing
-  // left to right. Keep the original tall rendering below for narrow windows.
-  function drawGalaxy(box, tasks, activity, dots, arriving, height) {
-    if (box.clientWidth < 760) return drawGalaxyTall(box, tasks, activity, dots, arriving, height);
-    const W = box.clientWidth;
-    const vw = window.innerWidth;
-    const H = Math.round(height);
-    const x0 = 70;
-    const x1 = W - 70;
-    const left = (W - vw) / 2;
-    const cyAt = (x) => {
-      const k = (x - W / 2) / (vw / 2);
-      return H / 2 + 44 * k * k - 6 * k;
-    };
-    const times = [];
-    if (activity) times.push(minutesOf(activity.from), minutesOf(activity.to));
-    for (const t of tasks) times.push(minutesOf(t.from), minutesOf(t.to));
-    const known = times.filter((t) => t != null);
-    const t0 = known.length ? Math.min(...known) : 9 * 60;
-    const t1 = Math.max(t0 + 60, known.length ? Math.max(...known) : 18 * 60);
-    const placed = tasks.map((t, i) => ({ t, i, at: minutesOf(t.from), dots: dots.filter((d) => d.task === i) }));
-    placed.sort((p, q) => (p.at == null) - (q.at == null) || (p.at || 0) - (q.at || 0));
-    const loose = dots.filter((d) => d.task < 0 || d.task >= tasks.length);
-    if (loose.length) placed.push({ t: null, i: -1, at: null, dots: loose });
-
-    // Reserve the width of the last label before placing any task. Normally
-    // same-side labels get 238px; tighten to 140px words only when necessary.
-    let labelWidth = 220;
-    let gap = 84;
-    const offsets = () => placed.map((p, n) => Math.floor(n / 2) * Math.max(labelWidth + 18, 2 * gap) + (n % 2) * gap);
-    let offsetsAt = offsets();
-    while (labelWidth > 140 && x0 + offsetsAt.at(-1) + 12 + labelWidth > W) {
-      labelWidth--;
-      offsetsAt = offsets();
-    }
-    const end = Math.min(x1, W - labelWidth - 12);
-    const crowded = x0 + offsetsAt.at(-1) > end;
-    if (crowded) gap = (end - x0) / Math.max(1, placed.length - 1);
-    // Backward bounds leave space for all later labels, then a forward pass
-    // stays as close as possible to each task's actual start time.
-    const caps = new Array(placed.length);
-    for (let n = placed.length - 1; n >= 0; n--) {
-      caps[n] = Math.min(end, n + 1 < placed.length ? caps[n + 1] - gap : end,
-        !crowded && n + 2 < placed.length ? caps[n + 2] - labelWidth - 18 : end);
-    }
-    placed.forEach((p, n) => {
-      const want = p.at != null ? x0 + ((p.at - t0) / (t1 - t0)) * (x1 - x0)
-        : p.t ? x0 + ((n + 0.5) / placed.length) * (x1 - x0) : end;
-      const min = Math.max(x0, n ? placed[n - 1].x + gap : x0,
-        !crowded && n > 1 ? placed[n - 2].x + labelWidth + 18 : x0);
-      p.x = Math.max(min, Math.min(want, caps[n]));
-    });
-    const marks = [[x0, t0], ...placed.filter((p) => p.at != null).map((p) => [p.x, p.at]), [x1, t1]];
-    const xAt = (t) => {
-      if (t <= t0) return x0;
-      for (let k = 1; k < marks.length; k++) {
-        const [xa, ta] = marks[k - 1];
-        const [xb, tb] = marks[k];
-        if (t <= tb) return tb > ta ? xa + ((t - ta) / (tb - ta)) * (xb - xa) : xb;
-      }
-      return x1;
-    };
-    const a0 = activity ? minutesOf(activity.from) : null;
-    const spans = (activity && activity.bins || []).map((count, k) => ({ count, xa: xAt(a0 + k * 30), xb: xAt(a0 + (k + 1) * 30) }));
-
-    // The SVG and the canvas share these smoothed width/brightness samples.
-    const STEP = 4;
-    const samples = Math.ceil(vw / STEP) + 2;
-    const wide = new Float32Array(samples);
-    const glow = new Float32Array(samples);
-    for (let i = 0; i < samples; i++) {
-      const x = left + i * STEP;
-      wide[i] = 46;
-      glow[i] = 0.4;
-      for (const sp of spans) {
-        if (!sp.count) continue;
-        const reach = (sp.xb - sp.xa) / 2 + 40;
-        const near = Math.exp(-Math.pow((x - (sp.xa + sp.xb) / 2) / reach, 2));
-        wide[i] = Math.max(wide[i], 46 + Math.min(50, sp.count * 8) * near);
-        glow[i] = Math.max(glow[i], 0.4 + Math.min(0.6, 0.18 + sp.count * 0.08) * near);
-      }
-    }
-    for (const arr of [wide, glow]) {
-      for (let pass = 0; pass < 2; pass++) {
-        const src = Float32Array.from(arr);
-        for (let i = 0; i < samples; i++) {
-          let sum = 0;
-          let count = 0;
-          for (let k = -4; k <= 4; k++) if (i + k >= 0 && i + k < samples) (sum += src[i + k]), count++;
-          arr[i] = sum / count;
-        }
-      }
-    }
-    const at = (arr, x) => {
-      const pos = Math.max(0, Math.min(samples - 1.001, (x - left) / STEP));
-      const i = Math.floor(pos);
-      return arr[i] + (arr[i + 1] - arr[i]) * (pos - i);
-    };
-    const halfAt = (x) => at(wide, x);
-    const glowAt = (x) => at(glow, x);
-    let rowUp = Infinity;
-    let rowDown = -Infinity;
-    for (let x = x0; x <= x1; x++) {
-      rowUp = Math.min(rowUp, cyAt(x) - halfAt(x) - 16);
-      rowDown = Math.max(rowDown, cyAt(x) + halfAt(x) + 16);
-    }
-    const f = (n) => n.toFixed(1);
-    const R = 13;
-    const clusters = placed.map((p) => {
-      const x = p.x;
-      p.y = cyAt(x);
-      const shown = p.dots.slice(0, 8);
-      const k = shown.length;
-      const ring = k <= 1 ? 0 : R * (0.72 + 0.22 * k);
-      const at = shown.map((d, j) => {
-        const a = (k === 2 ? 0 : -Math.PI / 2) + (j / Math.max(1, k)) * Math.PI * 2;
-        return [x + ring * Math.cos(a), p.y + ring * Math.sin(a)];
-      });
-      const parts = shown.map((d, j) => {
-        const size = d.status === "skipped" ? R * 0.5 : R;
-        const label = [T.kinds[d.kind], d.title].filter(Boolean).join(" · ");
-        return `<g class="star is-${d.status}" data-kind="${esc(d.kind)}" data-act="dot" data-id="${esc(d.id)}" transform="translate(${f(at[j][0])} ${f(at[j][1])})"><title>${esc(label)}</title><g class="inner">` +
-          `<circle class="halo" r="${f(R * 1.2)}" filter="url(#glow)"/>` +
-          `<path class="body" d="${STAR}" transform="scale(${f(size)})"/>` +
-          `<circle class="core" r="${f(R * 0.15)}"/>` +
-          `<circle class="hoop" r="${f(R * 1.45)}"/>` +
-          `<circle class="hit" r="${f(R * 1.3)}"/></g></g>`;
-      });
-      // The stars of one thing are joined up, like a small constellation.
-      if (k >= 2) parts.unshift(`<polyline class="constel" points="${[...at, ...(k > 2 ? [at[0]] : [])].map(([px, py]) => `${f(px)},${f(py)}`).join(" ")}"/>`);
-      // A thing that left nothing to keep still marks its place.
-      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="4.5"/>`);
-      const reach = (k ? ring + R : 5) + 6;
-      return { p, x, reach, html: parts.join("") };
-    });
-
-    let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const taken = clusters.map((c) => [c.x, c.p.y, c.reach + 4]);
-    const specks = [];
-    spans.forEach((sp) => {
-      const html = [];
-      for (let n = 0; n < sp.count; n++) {
-        const r = 0.85 + rnd() * rnd() * 1.25; // mostly small, a few larger; always a little more than the dust
-        for (let tries = 0; tries < 160; tries++) {
-          const x = sp.xa + rnd() * (sp.xb - sp.xa);
-          const side = rnd() * 2 - 1;
-          const y = cyAt(x) + Math.sign(side) * Math.pow(Math.abs(side), 1.5) * 0.8 * halfAt(x);
-          if (taken.some(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) < r + tr + 1.4)) continue;
-          taken.push([x, y, r]);
-          html.push(speck(x, y, r, rnd));
-          break;
-        }
-      }
-      if (html.length) specks.push({ x: (sp.xa + sp.xb) / 2, html: html.join("") });
-    });
-    const cards = [];
-    clusters.forEach((c, n) => {
-      const { p } = c;
-      const side = n % 2 === 0 ? "up" : "down";
-      const html = overviewTaskLabel(p, side);
-      const next = clusters[n + 2];
-      const width = Math.max(140, Math.min(220, next ? next.x - c.x - 18 : labelWidth));
-      cards.push({ side, x: c.x + 12, width, html });
-    });
-    box.classList.add("is-wide");
-    box.classList.toggle("is-arriving", Boolean(arriving));
-    box.style.height = `${H}px`;
-    box.innerHTML = `
-      <canvas class="current" aria-hidden="true"></canvas>
-      <svg class="galaxy" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-        <defs><filter id="glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="6"/></filter>${SPECK_LIGHT}</defs>
-        <g class="specks" aria-hidden="true">${specks.map((g) => `<g class="ht-row">${g.html}</g>`).join("")}</g>
-        <text class="ends is-start" x="${x0 - 12}" y="${f(cyAt(x0) + 4)}" aria-hidden="true">${esc(hhmmOf(t0))}</text>
-        <text class="ends is-end" x="${x1 + 12}" y="${f(cyAt(x1) + 4)}" aria-hidden="true">${esc(hhmmOf(t1))}</text>
-        <g aria-hidden="true">${clusters.map((c) => `<line class="tie" x1="${f(c.x)}" x2="${f(c.x)}"/>`).join("")}</g>
-        ${clusters.map((c) => `<g class="cluster">${c.html}</g>`).join("")}
-      </svg>
-      ${cards.map((c) => c.html).join("")}`;
-    const delay = (x) => `${((x / W) * 1.1).toFixed(2)}s`;
-    box.querySelectorAll(".ht-row").forEach((g, n) => (g.style.animationDelay = delay(specks[n].x)));
-    box.querySelectorAll(".specks .tw").forEach((c, n) => (c.style.animationDelay = `${((n * 0.83) % 3.4).toFixed(2)}s`));
-    box.querySelectorAll(".cluster").forEach((g, n) => (g.style.animationDelay = delay(clusters[n].x)));
-    const nodes = [...box.querySelectorAll(".flow-item")];
-    const ties = box.querySelectorAll(".tie");
-    // Measure wrapped words before reserving space above/below the flow. A
-    // short window can scroll vertically without clipping a long English label.
-    nodes.forEach((node, n) => {
-      node.style.left = `${cards[n].x}px`;
-      node.style.setProperty("--w", `${cards[n].width}px`);
-      node.style.animationDelay = delay(clusters[n].x);
-    });
-    let above = 0;
-    let below = H;
-    nodes.forEach((node, n) => {
-      const c = cards[n];
-      const up = c.side === "up";
-      c.edge = up ? rowUp : rowDown;
-      c.height = node.offsetHeight;
-      // An unusually crowded day cannot fit even 140px labels in two rows.
-      // Keep every word: move only colliding labels outward into another tier.
-      for (let j = 0; j < n; j++) {
-        const prev = cards[j];
-        if (prev.side !== c.side || prev.x + prev.width + 18 <= c.x + 0.5) continue;
-        c.edge = up ? Math.min(c.edge, prev.edge - prev.height - 18) : Math.max(c.edge, prev.edge + prev.height + 18);
-      }
-      if (up) node.style.bottom = `${H - c.edge}px`;
-      else node.style.top = `${c.edge}px`;
-      above = Math.min(above, up ? c.edge - c.height : c.edge);
-      below = Math.max(below, up ? c.edge : c.edge + c.height);
-      ties[n].setAttribute("y1", f(clusters[n].p.y + (up ? -1 : 1) * clusters[n].reach));
-      ties[n].setAttribute("y2", f(c.edge + (up ? 4 : -4)));
-    });
-    box.style.marginTop = `calc(clamp(12px, 2.6vh, 30px) + ${Math.ceil(-above)}px)`;
-    box.style.marginBottom = `${Math.ceil(below - H)}px`;
-    flowRiver(box.querySelector(".current"), { W, H, vw, left, cyAt, halfAt, glowAt });
-  }
-
-  // The day as a river of stars running down the sky, morning at the top.
-  // Every question asked is one small star at its hour, and the river glows
-  // wider where the asking was thick. Beside the point where each thing
-  // began sit the stars it yielded, one per thing worth keeping, in its
-  // kind's colour: solid and glowing once kept, an outline while it waits, a
-  // faint small one if it was let go.
-  function drawGalaxyTall(box, tasks, activity, dots, arriving, height) {
-    const W = Math.max(300, box.clientWidth);
-    const narrow = W < 760;
-    const cx = narrow ? 30 : W / 2;
-    const amp = narrow ? 4 : 30;
-    const top = 22; // the river runs from here to H - top; times sit in the gaps
-    const pad = 46;
-    let H = Math.round(height);
-
-    // The span of the day: from the first sign of work to the last.
-    const times = [];
-    if (activity) times.push(minutesOf(activity.from), minutesOf(activity.to));
-    for (const t of tasks) times.push(minutesOf(t.from), minutesOf(t.to));
-    const known = times.filter((x) => x != null);
-    const t0 = known.length ? Math.min(...known) : 9 * 60;
-    const t1 = Math.max(t0 + 60, known.length ? Math.max(...known) : 18 * 60);
-
-    // Each task where the river had reached when it began; tasks without
-    // hours spread evenly. A task never lands on top of the one before; the
-    // river grows longer instead. Stars nobody could place gather at the end.
-    const placed = tasks.map((t, i) => ({ t, i, at: minutesOf(t.from), dots: dots.filter((d) => d.task === i) }));
-    const timed = placed.some((p) => p.at != null);
-    if (timed) placed.sort((p, q) => (p.at == null) - (q.at == null) || (p.at || 0) - (q.at || 0));
-    const loose = dots.filter((d) => d.task < 0 || d.task >= tasks.length);
-    if (loose.length) placed.push({ t: null, i: -1, at: null, dots: loose });
-    // Side by side, a label only has to clear the one two back. In a short
-    // window the tasks draw closer together before the river grows longer.
-    const tail = 92; // room for the last one's words
-    const gap = narrow ? 140 : Math.min(72, Math.max(58, (H - pad - tail) / Math.max(1, placed.length - 1)));
-    let last = -Infinity;
-    placed.forEach((p, n) => {
-      const want = p.at != null ? pad + ((p.at - t0) / (t1 - t0)) * (H - 2 * pad) : p.t ? pad + (n + 0.5) * ((H - 2 * pad) / placed.length) : H - pad;
-      // No lower than leaves room for the ones still to come.
-      const cap = H - tail - (placed.length - 1 - n) * gap;
-      p.y = Math.max(Math.min(Math.max(want, last + gap), Math.max(cap, last + gap)), pad);
-      last = p.y;
-    });
-    if (last > H - tail) H = Math.round(last + tail);
-
-    // Time to height, through the tasks' own positions, so each question's
-    // star lands beside the task it was asked during.
-    const marks = [[pad, t0], ...placed.filter((p) => p.at != null).map((p) => [p.y, p.at]), [H - pad, t1]];
-    const raw = activity && activity.bins.length ? activity.bins : null;
-    const a0 = activity ? minutesOf(activity.from) : null;
-    // The river's course: one long bend with a smaller one laid over it, so
-    // that it wanders rather than snakes.
-    const xAt = (y) => cx + amp * (0.72 * Math.sin(y / 150 + 0.6) + 0.28 * Math.sin(y / 57 + 2.2));
-    const f = (n) => n.toFixed(1);
-
-    // The caught stars first, so the small ones can leave room around them.
-    const R = narrow ? 9 : 13;
-    const clusters = placed.map((p) => {
-      const x = xAt(p.y);
-      const shown = p.dots.slice(0, 8);
-      const k = shown.length;
-      const ring = k <= 1 ? 0 : R * (0.72 + 0.22 * k);
-      const at = shown.map((d, j) => {
-        const a = (k === 2 ? 0 : -Math.PI / 2) + (j / Math.max(1, k)) * Math.PI * 2;
-        return [x + ring * Math.cos(a), p.y + ring * Math.sin(a)];
-      });
-      const parts = shown.map((d, j) => {
-        const size = d.status === "skipped" ? R * 0.5 : R;
-        const label = [T.kinds[d.kind], d.title].filter(Boolean).join(" · ");
-        return `<g class="star is-${d.status}" data-kind="${esc(d.kind)}" data-act="dot" data-id="${esc(d.id)}" transform="translate(${f(at[j][0])} ${f(at[j][1])})"><title>${esc(label)}</title><g class="inner">` +
-          `<circle class="halo" r="${f(R * 1.2)}" filter="url(#glow)"/>` +
-          `<path class="body" d="${STAR}" transform="scale(${f(size)})"/>` +
-          `<circle class="core" r="${f(R * 0.15)}"/>` +
-          `<circle class="hoop" r="${f(R * 1.45)}"/>` +
-          `<circle class="hit" r="${f(R * 1.3)}"/></g></g>`;
-      });
-      // The stars of one thing are joined up, like a small constellation.
-      if (k >= 2) parts.unshift(`<polyline class="constel" points="${[...at, ...(k > 2 ? [at[0]] : [])].map(([px, py]) => `${f(px)},${f(py)}`).join(" ")}"/>`);
-      // A thing that left nothing to keep still marks its place.
-      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="${narrow ? 3.5 : 4.5}"/>`);
-      const reach = (k ? ring + R : 5) + 6;
-      return { p, x, reach, html: parts.join("") };
-    });
-
-    // Every question asked is a small star at its hour, scattered a little
-    // to either side and never on top of another: thick and wide where the
-    // asking was, a thin trail in the quiet hours.
-    const yAt = (t) => {
-      if (t <= marks[0][1]) return marks[0][0];
-      for (let k = 1; k < marks.length; k++) {
-        const [ya, ta] = marks[k - 1];
-        const [yb, tb] = marks[k];
-        if (t <= tb) return tb > ta ? ya + ((t - ta) / (tb - ta)) * (yb - ya) : yb;
-      }
-      return marks[marks.length - 1][0];
-    };
-    let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same day scatters the same way
-    // Each half hour gets the stretch of river its hour maps to, and spreads
-    // sideways as far as it needs for every question to have its own star.
-    const spans = (raw || []).map((count, k) => {
-      const ya = Math.max(top + 6, yAt(a0 + k * 30));
-      const yb = Math.min(H - top - 6, yAt(a0 + (k + 1) * 30));
-      const tall = Math.max(8, yb - ya);
-      const half = Math.min(narrow ? 34 : 96, Math.max(narrow ? 5 : 8, (count * (narrow ? 34 : 44)) / (2 * tall)));
-      return { count, ya, yb: ya + tall, half };
-    });
-    const specks = [];
-    const taken = clusters.map((c) => [c.x, c.p.y, c.reach + 4]);
-    spans.forEach((sp) => {
-      const html = [];
-      for (let n = 0; n < sp.count; n++) {
-        const r = 0.85 + rnd() * rnd() * 1.25; // mostly small, a few larger; always a little more than the dust
-        for (let tries = 0; tries < 24; tries++) {
-          const y = sp.ya + rnd() * (sp.yb - sp.ya);
-          const side = rnd() * 2 - 1;
-          const x = xAt(y) + Math.sign(side) * Math.pow(Math.abs(side), 0.85) * (sp.half + tries * 1.5);
-          if (taken.some(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) < r + tr + 1.4)) continue;
-          taken.push([x, y, r]);
-          html.push(speck(x, y, r, rnd));
-          break;
-        }
-      }
-      if (html.length) specks.push({ y: (sp.ya + sp.yb) / 2, html: html.join("") });
-    });
-
-    const cards = [];
-    const ties = [];
-    clusters.forEach((c, n) => {
-      const { p } = c;
-      const side = narrow || n % 2 === 0 ? "right" : "left";
-      // Clear of the small stars along the whole height of the words, not
-      // just the first line, going by where they actually landed.
-      let widest = 0;
-      for (const [x, y, r] of taken.slice(clusters.length)) {
-        if (y > p.y - 18 && y < p.y + 86 && (side === "right") === x > xAt(y)) widest = Math.max(widest, Math.abs(x - xAt(y)) + r);
-      }
-      const room = Math.max(c.reach + 14, widest + 12);
-      const end = side === "right" ? c.x + room : c.x - room;
-      ties.push(`<line class="tie" x1="${f(side === "right" ? c.x + c.reach : c.x - c.reach)}" y1="${f(p.y)}" x2="${f(end)}" y2="${f(p.y)}"/>`);
-      const html = overviewTaskLabel(p, side);
-      cards.push({ side, x: end, y: p.y, html });
-    });
-
-    box.classList.toggle("is-arriving", Boolean(arriving));
-    box.style.height = `${H}px`;
-    box.innerHTML = `
-      <canvas class="current" aria-hidden="true"></canvas>
-      <svg class="galaxy" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-        <defs>
-          <filter id="glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="${narrow ? 4 : 6}"/></filter>${SPECK_LIGHT}
-        </defs>
-        <g class="specks" aria-hidden="true">${specks.map((g) => `<g class="ht-row">${g.html}</g>`).join("")}</g>
-        <text class="ends" x="${f(xAt(top))}" y="12" aria-hidden="true">${esc(hhmmOf(t0))}</text>
-        <text class="ends" x="${f(xAt(H - top))}" y="${H - 4}" aria-hidden="true">${esc(hhmmOf(t1))}</text>
-        <g aria-hidden="true">${ties.join("")}</g>
-        ${clusters.map((c) => `<g class="cluster">${c.html}</g>`).join("")}
-      </svg>
-      ${cards.map((c) => c.html).join("")}`;
-    // The river itself is painted under the stars, and moves.
-    flowRiverTall(box.querySelector(".current"), { W, H, top, narrow, xAt, spans });
-    // Placed and timed through the CSSOM: the page's CSP forbids inline styles.
-    // As the page arrives the stars come in from the top, as the day did.
-    const delay = (y) => `${((y / H) * 1.1).toFixed(2)}s`;
-    box.querySelectorAll(".ht-row").forEach((g, n) => (g.style.animationDelay = delay(specks[n].y)));
-    box.querySelectorAll(".specks .tw").forEach((c, n) => (c.style.animationDelay = `${((n * 0.83) % 3.4).toFixed(2)}s`));
-    box.querySelectorAll(".cluster").forEach((g, n) => (g.style.animationDelay = delay(clusters[n].p.y + 30)));
-    box.querySelectorAll(".flow-item").forEach((node, n) => {
-      const c = cards[n];
-      node.style.top = `${c.y - 12}px`;
-      node.style.animationDelay = delay(c.y + 40);
-      if (c.side === "right") node.style.left = `${c.x + 8}px`;
-      else node.style.right = `${W - c.x + 8}px`;
-      const room = c.side === "right" ? W - c.x - 8 : c.x - 8;
-      node.style.setProperty("--w", `${Math.max(140, Math.min(330, room - 12))}px`);
-    });
-  }
-
-  // A window-wide bed of light, rendered small once. Only the drifting dust
-  // and fourteen cloud sprites need painting again on each animation frame.
-  function flowRiver(canvas, river) {
-    const { W, H, vw, left, cyAt, halfAt, glowAt } = river;
-    const ext = 40;
-    const full = H + 2 * ext;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(vw * dpr);
-    canvas.height = Math.round(full * dpr);
-    canvas.style.width = `${vw}px`;
-    canvas.style.height = `${full}px`;
-    canvas.style.left = `${(W - vw) / 2}px`;
-    canvas.style.top = `${-ext}px`;
-    let seed = 20261110;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(Math.PI * 2 * rnd());
-    const noise = (x, phase = 0) => Math.max(0, Math.min(1,
-      0.35 + 0.36 * Math.sin(x / 93 + phase) + 0.24 * Math.sin(x / 41 + 1.7 + phase) + 0.16 * Math.sin(x / 173 + 2.4)));
-    const fade = (u) => {
-      const k = Math.max(0, Math.min(1, u / (vw * 0.1), (vw - u) / (vw * 0.1)));
-      return k * k * (3 - 2 * k);
-    };
-    const TINTS = riverTints();
-    const tint = () => TINTS[Math.floor(rnd() * (TINTS.length - 1))];
-    const sprites = new Map();
-    for (const rgb of new Set(TINTS)) {
-      const sprite = document.createElement("canvas");
-      sprite.width = sprite.height = 128;
-      const sg = sprite.getContext("2d");
-      const light = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
-      for (const [stop, alpha] of [[0, 1], [0.2, 0.78], [0.45, 0.36], [0.7, 0.1], [1, 0]]) light.addColorStop(stop, `rgba(${rgb},${alpha})`);
-      sg.fillStyle = light;
-      sg.beginPath();
-      sg.arc(64, 64, 64, 0, Math.PI * 2);
-      sg.fill();
-      sprites.set(rgb, sprite);
-    }
-    const puff = (g, x, y, radius, rgb, alpha, ry = radius) => {
-      g.globalAlpha = Math.min(1, alpha);
-      g.drawImage(sprites.get(rgb), x - radius, y - ry, radius * 2, ry * 2);
-    };
-    const SMALL = 0.5;
-    const STRONG = 2;
-    const still = document.createElement("canvas");
-    still.width = Math.ceil(vw * SMALL);
-    still.height = Math.ceil(full * SMALL);
-    const bed = still.getContext("2d");
-    bed.scale(SMALL, SMALL);
-    bed.globalCompositeOperation = "lighter";
-    // Back to front: a broad haze, scattered body, then a broken white core.
-    for (let u = 0; u <= vw; u += 18) {
-      const x = u + left;
-      const w = halfAt(x);
-      puff(bed, u, cyAt(x) + ext + gauss() * w * 0.35, 2.2 * w + 60, tint(), 0.014 * glowAt(x) * STRONG);
-    }
-    for (let u = 0; u <= vw; u += 9) {
-      const x = u + left;
-      const w = halfAt(x);
-      const b = glowAt(x) * STRONG;
-      for (let k = 0; k < 2; k++) {
-        // Where it runs wide the puffs are larger and lie deeper over one
-        // another, so each is fainter: otherwise the light piles up to a
-        // flat grey-white.
-        puff(bed, u + gauss() * 8, cyAt(x) + ext + gauss() * 0.5 * w, (0.6 + rnd() * 0.8) * w + 16, tint(), (0.032 + rnd() * 0.045) * b * Math.pow(46 / w, 1.25));
-      }
-    }
-    for (let u = 0; u <= vw; u += 9) {
-      const x = u + left;
-      const w = halfAt(x);
-      puff(bed, u, cyAt(x) + ext + gauss() * 0.1 * w, w * 0.3 + 10, TINTS[TINTS.length - 1], 0.055 * noise(x) * glowAt(x) * STRONG);
-    }
-    // Erase a little light in broken, meandering lanes. The sprites are
-    // stretched rather than drawing hard paths: these are dust, not outlines.
-    bed.globalCompositeOperation = "destination-out";
-    for (let u = 0; u <= vw; u += 8) {
-      const x = u + left;
-      const w = halfAt(x);
-      for (const [side, phase] of [[-0.22, 0.4], [0.3, 2.7]]) {
-        const strength = noise(x, phase);
-        if (strength < 0.18) continue;
-        const y = cyAt(x) + ext + side * w + Math.sin(x / 73 + phase) * w * 0.09 + Math.sin(x / 31 + phase) * 3;
-        puff(bed, u, y, 26 + rnd() * 8, TINTS[TINTS.length - 1], (0.035 + rnd() * 0.035) * strength, 9 + rnd() * 3);
-      }
-    }
-    bed.globalCompositeOperation = "source-over";
-    for (let n = 0; n < Math.round(vw * 0.95); n++) {
-      const u = rnd() * vw;
-      const x = u + left;
-      const y = cyAt(x) + ext + gauss() * 0.62 * halfAt(x);
-      const colour = rnd();
-      bed.fillStyle = colour < 0.85 ? "#eef2ff" : colour < 0.94 ? "#cfe0ff" : "#fff0d4";
-      bed.globalAlpha = Math.min(1, (0.15 + rnd() * 0.55) * STRONG);
-      bed.beginPath();
-      bed.arc(u, y, 0.3 + rnd() * 0.8, 0, Math.PI * 2);
-      bed.fill();
-    }
-    const clouds = Array.from({ length: 14 }, () => ({
-      u: rnd() * vw, side: gauss() * 0.42, size: 0.6 + rnd() * 0.8,
-      speed: 4 + rnd() * 6, alpha: 0.035 + rnd() * 0.035, rgb: tint(),
-    }));
-    const dust = Array.from({ length: 220 }, () => ({
-      u: rnd() * vw, side: gauss() * 0.62, speed: 6 + rnd() * 16,
-      size: 0.35 + rnd() * rnd() * 0.8, alpha: 0.15 + rnd() * 0.55,
-      phase: rnd() * Math.PI * 2, streak: rnd() < 0.08,
-    }));
-    const g = canvas.getContext("2d");
-    // Fade the complete image, including the outskirts of broad sprites,
-    // rather than only fading their centres and leaving a cut edge behind.
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const ends = g.createLinearGradient(0, 0, vw, 0);
-    for (const [stop, alpha] of [[0, 0], [0.1, 1], [0.9, 1], [1, 0]]) ends.addColorStop(stop, `rgba(255,255,255,${alpha})`);
-    function paint(t) {
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      g.globalAlpha = 1;
-      g.clearRect(0, 0, vw, full);
-      g.imageSmoothingQuality = "high";
-      g.globalAlpha = 1 / STRONG;
-      g.drawImage(still, 0, 0, vw, full);
-      g.globalCompositeOperation = "lighter";
-      for (const c of clouds) {
-        const u = (c.u + c.speed * t) % vw;
-        const x = u + left;
-        const w = halfAt(x);
-        puff(g, u, cyAt(x) + ext + c.side * w, (w * 1.1 + 20) * c.size, c.rgb, c.alpha * glowAt(x) * fade(u));
-      }
-      g.globalAlpha = 1;
-      g.lineCap = "round";
-      for (const d of dust) {
-        const u = (d.u + d.speed * t) % vw;
-        const x = u + left;
-        const y = cyAt(x) + ext + (d.side + 0.05 * Math.sin(t * 0.3 + d.phase)) * halfAt(x);
-        const alpha = d.alpha * fade(u) * (0.8 + 0.2 * Math.sin(t * 0.7 + d.phase));
-        if (d.streak) {
-          g.strokeStyle = `rgba(244,240,230,${(alpha * 0.34).toFixed(3)})`;
-          g.lineWidth = d.size * 1.2;
-          g.beginPath();
-          g.moveTo(u - d.speed * 0.32, y);
-          g.lineTo(u, y);
-          g.stroke();
-        }
-        g.fillStyle = `rgba(244,240,230,${alpha.toFixed(3)})`;
-        g.beginPath();
-        g.arc(u, y, d.size, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.globalCompositeOperation = "destination-in";
-      g.fillStyle = ends;
-      g.fillRect(0, 0, vw, full);
-    }
-    paint(0);
-    if (reducedMotion()) return;
-    let t = 0;
-    let last = performance.now();
-    const frame = (now) => {
-      if (!canvas.isConnected) return;
-      requestAnimationFrame(frame);
-      if (now - last < 30) return;
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      if (!el.rest.hidden) return;
-      t += dt;
-      paint(t);
-    };
-    requestAnimationFrame(frame);
-  }
-
-  // The river of light the day's stars lie in, painted on a canvas so that
-  // it can flow. It is a thread in the quiet hours and a broad reach where a
-  // half hour was busy; its edges are cloud, not a line; and it comes in
-  // from above the day and runs on past the end of it, fading at both. Dust
-  // drifts down it all the while, morning to night, and slow clouds of
-  // light with it. The stars that stand for questions stay where they are.
-  function flowRiverTall(canvas, river) {
-    const { W, H, top, narrow, xAt, spans } = river;
-    const ext = 60; // how far past each end of the day it reaches
-    const full = H + 2 * ext; // the canvas is this tall; its y is the day's y + ext
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(full * dpr);
-    canvas.style.top = `${-ext}px`;
-    canvas.style.height = `${full}px`;
-
-    let seed = 20261110;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same river every time
-    const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(Math.PI * 2 * rnd());
-    const ease = (a, b, v) => {
-      const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
-      return k * k * (3 - 2 * k);
-    };
-
-    // How wide and how bright it runs at each height, sampled down its length
-    // and smoothed, so that it swells and narrows the way water does.
-    const STEP = 4;
-    const n = Math.ceil(full / STEP) + 2;
-    const wide = new Float32Array(n);
-    const glow = new Float32Array(n);
-    const thin = narrow ? 8 : 19;
-    const most = narrow ? 34 : 108;
-    for (let i = 0; i < n; i++) {
-      const y = i * STEP - ext;
-      let w = thin;
-      let b = 0.4;
-      for (const sp of spans) {
-        if (!sp.count) continue;
-        const reach = (sp.yb - sp.ya) / 2 + (narrow ? 16 : 30);
-        const near = Math.exp(-Math.pow((y - (sp.ya + sp.yb) / 2) / reach, 2));
-        w = Math.max(w, thin + (Math.min(most, sp.half + (narrow ? 8 : 24)) - thin) * near);
-        b = Math.max(b, 0.4 + Math.min(0.6, 0.18 + sp.count * 0.08) * near);
-      }
-      wide[i] = w;
-      glow[i] = b;
-    }
-    for (const arr of [wide, glow]) {
-      for (let pass = 0; pass < 2; pass++) {
-        const src = Float32Array.from(arr);
-        for (let i = 0; i < n; i++) {
-          let sum = 0;
-          let count = 0;
-          for (let k = -4; k <= 4; k++) if (i + k >= 0 && i + k < n) (sum += src[i + k]), count++;
-          arr[i] = sum / count;
-        }
-      }
-    }
-    const at = (arr, y) => {
-      const pos = Math.max(0, Math.min(n - 1.001, (y + ext) / STEP));
-      const i = Math.floor(pos);
-      return arr[i] + (arr[i + 1] - arr[i]) * (pos - i);
-    };
-    // Faint where it comes into view and where it leaves.
-    const fade = (y) => Math.min(ease(-ext, top + 14, y), 1 - ease(H - top - 14, H + ext, y));
-
-    // A puff of light is one soft round sprite per colour, drawn at whatever
-    // size and strength is wanted. (Painting each as a faint gradient of its
-    // own leaves the browser's dither showing through as a lattice once a
-    // few hundred are laid over one another.)
-    const TINTS = riverTints();
-    const tint = () => TINTS[Math.floor(rnd() * (TINTS.length - 1))];
-    const sprites = new Map();
-    for (const rgb of new Set(TINTS)) {
-      const sprite = document.createElement("canvas");
-      sprite.width = sprite.height = 128;
-      const sg = sprite.getContext("2d");
-      const light = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
-      for (const [stop, alpha] of [[0, 1], [0.2, 0.78], [0.45, 0.36], [0.7, 0.1], [1, 0]]) light.addColorStop(stop, `rgba(${rgb},${alpha})`);
-      sg.fillStyle = light;
-      sg.beginPath();
-      sg.arc(64, 64, 64, 0, Math.PI * 2);
-      sg.fill();
-      sprites.set(rgb, sprite);
-    }
-    const puff = (g, x, y, radius, rgb, alpha) => {
-      g.globalAlpha = Math.min(1, alpha);
-      g.drawImage(sprites.get(rgb), x - radius, y - radius, radius * 2, radius * 2);
-    };
-
-    // What does not move is painted once: soft puffs of light scattered to
-    // either side, so the edge is ragged cloud, with a brighter middle. It is
-    // painted small and strong and laid down large and faint, which keeps it
-    // smooth where it is dimmest.
-    const SMALL = 0.5;
-    const STRONG = 2;
-    const still = document.createElement("canvas");
-    still.width = Math.ceil(W * SMALL);
-    still.height = Math.ceil(full * SMALL);
-    const bed = still.getContext("2d");
-    bed.scale(SMALL, SMALL);
-    bed.globalCompositeOperation = "lighter";
-    for (let y = -ext; y <= H + ext; y += 9) {
-      const w = at(wide, y);
-      const b = at(glow, y) * fade(y) * STRONG;
-      if (b < 0.02) continue;
-      for (let k = 0; k < 2; k++) puff(bed, xAt(y) + gauss() * w * 0.5, y + ext + gauss() * 8, w * (0.62 + rnd() * 0.8) + 16, tint(), (0.035 + rnd() * 0.05) * b);
-      puff(bed, xAt(y) + gauss() * w * 0.14, y + ext, w * 0.4 + 9, TINTS[TINTS.length - 1], 0.07 * b);
-      // And a wide, very faint spread around it all, so it has no outline.
-      if (!narrow) puff(bed, xAt(y) + gauss() * w * 0.7, y + ext + gauss() * 10, w * 1.7 + 46, tint(), 0.014 * b);
-    }
-
-    // What moves: slow clouds of light, and dust, all going downstream.
-    const clouds = Array.from({ length: narrow ? 8 : 16 }, () => ({ u: rnd() * full, side: gauss() * 0.42, size: 0.6 + rnd() * 0.8, speed: 5 + rnd() * 7, alpha: 0.05 + rnd() * 0.07, rgb: tint() }));
-    const dust = Array.from({ length: narrow ? 70 : Math.max(130, Math.min(260, Math.round(full / 2.4))) }, () => ({
-      u: rnd() * full,
-      side: gauss() * 0.6,
-      speed: 7 + rnd() * 19,
-      size: 0.35 + rnd() * rnd() * 0.8,
-      alpha: 0.14 + rnd() * 0.46,
-      phase: rnd() * Math.PI * 2,
-      streak: rnd() < 0.08, // a few leave a short trail, which is what says "flowing"
-    }));
-
-    const g = canvas.getContext("2d");
-    function paint(t) {
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      g.globalAlpha = 1;
-      g.clearRect(0, 0, W, full);
-      g.imageSmoothingQuality = "high";
-      g.globalAlpha = 1 / STRONG;
-      g.drawImage(still, 0, 0, W, full);
-      g.globalCompositeOperation = "lighter";
-      for (const c of clouds) {
-        const yc = (c.u + c.speed * t) % full;
-        const y = yc - ext;
-        const b = at(glow, y) * fade(y);
-        if (b < 0.02) continue;
-        const w = at(wide, y);
-        puff(g, xAt(y) + c.side * w, yc, (w * 1.1 + 20) * c.size, c.rgb, c.alpha * b);
-      }
-      g.globalAlpha = 1;
-      g.lineCap = "round";
-      for (const d of dust) {
-        const yc = (d.u + d.speed * t) % full;
-        const y = yc - ext;
-        const seen = fade(y);
-        if (seen < 0.02) continue;
-        const sway = d.side + 0.05 * Math.sin(t * 0.5 + d.phase);
-        const x = xAt(y) + sway * at(wide, y);
-        const alpha = d.alpha * seen * (0.72 + 0.28 * Math.sin(t * 1.3 + d.phase));
-        if (d.streak) {
-          const back = y - d.speed * 0.32;
-          g.strokeStyle = `rgba(244,240,230,${(alpha * 0.34).toFixed(3)})`;
-          g.lineWidth = d.size * 1.2;
-          g.beginPath();
-          g.moveTo(xAt(back) + sway * at(wide, back), back + ext);
-          g.lineTo(x, yc);
-          g.stroke();
-        }
-        g.fillStyle = `rgba(244,240,230,${alpha.toFixed(3)})`;
-        g.beginPath();
-        g.arc(x, yc, d.size, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-
-    paint(0);
-    if (reducedMotion()) return; // one still frame
-    let t = 0;
-    let last = performance.now();
-    const frame = (now) => {
-      if (!canvas.isConnected) return; // the view was redrawn, or left: this river is gone
-      requestAnimationFrame(frame);
-      // Something this slow is as smooth at thirty frames a second as at sixty.
-      if (now - last < 30) return;
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      if (!el.rest.hidden) return; // out of sight behind a rest
-      t += dt;
-      paint(t);
-    };
-    requestAnimationFrame(frame);
-  }
-
-  // The far stars, painted once for the size of the window; a few nearer
-  // ones are elements of their own, so they can twinkle.
-  function paintSky() {
-    const canvas = $("sky");
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const g = canvas.getContext("2d");
-    g.scale(dpr, dpr);
-    let seed = 20261110;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same sky every time
-    const count = Math.round((w * h) / 5200);
-    for (let i = 0; i < count; i++) {
-      const tint = rnd();
-      const alpha = 0.2 + rnd() * 0.62;
-      g.fillStyle = tint < 0.1 ? `rgba(255,222,186,${alpha})` : tint < 0.3 ? `rgba(176,204,255,${alpha})` : `rgba(255,255,255,${alpha})`;
-      g.beginPath();
-      g.arc(rnd() * w, rnd() * h, 0.35 + Math.pow(rnd(), 3) * 1.2, 0, Math.PI * 2);
-      g.fill();
-    }
-    const near = $("twinkles");
-    if (!near.childElementCount) {
-      for (let i = 0; i < 16; i++) {
-        const star = document.createElement("i");
-        star.style.left = `${(rnd() * 100).toFixed(2)}%`;
-        star.style.top = `${(rnd() * 100).toFixed(2)}%`;
-        star.style.setProperty("--d", `${(3 + rnd() * 4).toFixed(1)}s`);
-        star.style.setProperty("--t", `${(-rnd() * 6).toFixed(1)}s`);
-        near.appendChild(star);
-      }
-    }
-  }
+  const paintSky = () => window.DotjarGalaxy.paintSky($("sky"), $("twinkles"));
 
   // ---------------------------------------------------------------- rest
 
@@ -1592,7 +862,7 @@
   // to a quiet sky and the time left; as it runs out, what the stretch
   // before it held comes up underneath, so going back starts from knowing
   // where everything stands.
-  const rest = { status: null, recap: null, loading: false, error: false, retryAt: 0, atEnd: false, over: false, ticker: null, offset: 0, pop: false, line: 0 };
+  const rest = { status: null, recap: null, loading: false, error: false, retryAt: 0, atEnd: false, over: false, ticker: null, offset: 0, pop: false, adjusting: false };
   let restTab = params.has("rest"); // a tab the host opened just for this rest
 
   const notifies = () => inBrowser && typeof Notification !== "undefined" && Notification.permission === "granted";
@@ -1635,7 +905,6 @@
     rest.error = false;
     rest.retryAt = 0;
     rest.atEnd = false;
-    rest.line = (rest.status.count || 0) % T.restLines.length;
     closeCal();
     closeRestPop();
     el.rest.hidden = false;
@@ -1740,21 +1009,29 @@
     if (!s || s.phase !== "resting") return;
     const left = restLeft();
     const over = left <= 0;
+    const showRecap = Boolean(rest.recap);
+    const statusKind = rest.error ? "err" : (over || showRecap) && rest.loading && !rest.recap ? "load" : "none";
+    const stamp = `${over}|${showRecap ? rest.recap.from + rest.recap.to + rest.recap.asks : ""}|${statusKind}|${T.lang}`;
+    if (el.rest.dataset.stamp === stamp && el.rest.querySelector(".rest-inner")) {
+      rest.over = over;
+      const count = el.rest.querySelector(".rest-count");
+      if (count) count.textContent = over ? "" : mmss(left);
+      return;
+    }
+    el.rest.dataset.stamp = stamp;
     rest.over = over;
-    el.rest.classList.toggle("has-recap", Boolean(rest.recap) || over);
+    el.rest.classList.toggle("has-recap", over || showRecap);
     const foot = over
       ? `<button class="btn primary" type="button" data-rest="done">${esc(T.restBack)} <kbd>↵</kbd></button>`
       : `<button class="btn" type="button" data-rest="skip">${esc(T.restSkip)} <kbd>esc</kbd></button>
          <button class="btn" type="button" data-rest="snooze">${esc(T.restSnooze(5))}</button>`;
     el.rest.innerHTML = `
       <div class="rest-inner">
-        <p class="rest-clock">${hhmm(Date.now())} · ${esc(T.restCount((s.count || 0) + 1))}</p>
         <h2 class="rest-head">${esc(over ? T.restOver : T.restHead)}</h2>
-        <p class="rest-line">${esc(T.restLines[rest.line] || "")}</p>
         <div class="rest-rule"></div>
         <p class="rest-count">${over ? "" : mmss(left)}</p>
-        ${rest.recap ? recapHtml(rest.recap) : ""}
-        ${rest.error ? `<p class="recap-sum" role="status">${esc(T.recapFailed)} <button class="link" type="button" data-rest-retry>${esc(T.recapRetry)}</button></p>` : rest.loading && !rest.recap ? `<p class="recap-sum" role="status">${esc(T.recapLoading)}</p>` : ""}
+        ${showRecap ? recapHtml(rest.recap) : ""}
+        ${rest.error ? `<p class="recap-sum" role="status">${esc(T.recapFailed)} <button class="link" type="button" data-rest-retry>${esc(T.recapRetry)}</button></p>` : over && rest.loading && !rest.recap ? `<p class="recap-sum" role="status">${esc(T.recapLoading)}</p>` : ""}
         <div class="rest-foot">${foot}</div>
       </div>`;
     el.rest.querySelectorAll(".strip i").forEach((tick) => (tick.style.left = `${Math.min(1, Math.max(0, Number(tick.dataset.at))) * 100}%`));
@@ -1797,19 +1074,41 @@
     const s = rest.status;
     el.restPop.hidden = !rest.pop || !s;
     if (el.restPop.hidden) return;
-    const seg = (name, label, list, current) =>
-      `<div class="pop-row"><span>${esc(label)}</span><div class="seg">${[...new Set([...list, current])]
-        .sort((a, b) => a - b)
-        .map((n) => `<button type="button" data-rest-set="${name}" data-v="${n}" aria-pressed="${n === current}">${esc(T.restMin(n))}</button>`)
-        .join("")}</div></div>`;
+    // Update in place if already mounted in the same language, preserving keyboard focus on range sliders!
+    if (el.restPop.dataset.lang === T.lang && el.restPop.querySelector('[data-rest-slider="everyMin"]')) {
+      el.restPop.querySelectorAll('[data-rest-set="enabled"]').forEach((btn) => {
+        btn.setAttribute("aria-pressed", String((btn.dataset.v === "1") === Boolean(s.enabled)));
+      });
+      for (const [name, val] of [["everyMin", s.everyMin], ["forMin", s.forMin]]) {
+        const input = el.restPop.querySelector(`[data-rest-slider="${name}"]`);
+        if (input && !(rest.adjusting && document.activeElement === input)) {
+          input.value = String(val);
+          input.setAttribute("aria-valuetext", T.restMin(val));
+          const out = input.closest("label")?.querySelector("output");
+          if (out) out.textContent = T.restMin(val);
+        }
+        el.restPop.querySelectorAll(`[data-rest-set="${name}"]`).forEach((chip) => {
+          chip.setAttribute("aria-pressed", String(Number(chip.dataset.v) === Number(val)));
+        });
+      }
+      return;
+    }
+    el.restPop.dataset.lang = T.lang;
+    const presets = (name, list, current) =>
+      `<div class="rest-presets">${list
+        .map((v) => `<button type="button" data-rest-set="${name}" data-v="${v}" aria-pressed="${Number(current) === v}">${esc(T.restMin(v))}</button>`)
+        .join("")}</div>`;
+    const slider = (name, label, min, max, step, current, quick) =>
+      `<div class="rest-group"><label class="rest-slider"><span>${esc(label)} <output>${esc(T.restMin(current))}</output></span>
+        <input type="range" data-rest-slider="${name}" min="${min}" max="${max}" step="${step}" value="${current}" aria-label="${esc(label)}" aria-valuetext="${esc(T.restMin(current))}"></label>${presets(name, quick, current)}</div>`;
     el.restPop.innerHTML = `
       <h3>${esc(T.restSet)}</h3>
       <div class="seg">
         <button type="button" data-rest-set="enabled" data-v="1" aria-pressed="${Boolean(s.enabled)}">${esc(T.restOn)}</button>
         <button type="button" data-rest-set="enabled" data-v="0" aria-pressed="${!s.enabled}">${esc(T.restOff)}</button>
       </div>
-      ${seg("everyMin", T.restEvery, s.choices.every, s.everyMin)}
-      ${seg("forMin", T.restFor, s.choices.for, s.forMin)}
+      ${slider("everyMin", T.restEvery, 1, 240, 1, s.everyMin, [25, 50, 90])}
+      ${slider("forMin", T.restFor, 0.5, 60, 0.5, s.forMin, [0.5, 3, 5, 10])}
       <p class="pop-note">${esc(T.restHint)}</p>
       <div class="pop-foot"><button class="btn" type="button" data-rest="start">${esc(T.restNow)}</button></div>`;
   }
@@ -1817,6 +1116,7 @@
   function closeRestPop() {
     if (!rest.pop) return;
     rest.pop = false;
+    rest.adjusting = false;
     renderRestPop();
     renderRestButton();
   }
@@ -1854,7 +1154,10 @@
   }
 
   async function load() {
-    if (!state.view) state.error = null;
+    if (!state.view) {
+      state.error = null;
+      state.errorCode = "";
+    }
     try {
       const [meta, v, running] = await Promise.all([api.meta(), api.today(state.pick || "auto"), api.distilling()]);
       state.meta = meta;
@@ -1862,18 +1165,28 @@
       const lang = params.get("lang") || window.DotjarWords.language(meta.language) || navigator.language;
       T = window.DotjarWords.copy(lang, params.get("words") || meta.wording, v.daysBack, v.day);
       setView(v);
-      if (running && state.phase !== "distilling") watchDistill(running);
-      else if (state.phase === "loading") {
+      if (running && running.kind === "project") {
+        state.phase = "ready";
+        projectsWorkbench?.attachRunningJob(running);
+      } else if (running && state.phase !== "distilling") {
+        watchDistill(running);
+      } else if (state.phase === "loading") {
         state.phase = "ready";
         // Reopening the tab while/after a background run should recover its outcome.
         if (api.jobStatus) {
           const last = await api.jobStatus();
-          if (last?.status === "failed") { state.job = last; state.preview = last.preview.map((item) => ({ ...item, preview: true })); state.error = last.error; }
+          if (last?.status === "failed" && last.kind !== "project") {
+            state.job = last;
+            state.preview = (last.preview || []).map((item) => ({ ...item, preview: true }));
+            state.error = errorText({ message: last.error, code: last.code });
+            state.errorCode = last.code || "";
+          }
         }
       }
     } catch (err) {
       state.phase = "ready";
       state.error = errorText(err);
+      state.errorCode = (err && err.code) || "";
     }
     render();
   }
@@ -2112,8 +1425,13 @@
               setView(result.view.day === state.view.day ? result.view : await api.today(state.view.day));
               render();
               toast(result.days > 1 ? T.batchDone(result.days, result.found) + (result.failed?.length ? T.batchFailed(result.failed.length) : "") : result.found ? T.distillDone(result.found) : T.distillNone);
+            } else if (next.status === "cancelled") {
+              state.preview = [];
+              toast(T.cancelled);
+              render();
             } else {
               state.error = errorText({ message: next.error, code: next.code });
+              state.errorCode = next.code || "";
               if (api.usage) { try { state.view.latestRun = (await api.usage(state.view.day)).records[0] || null; } catch {} }
               render();
             }
@@ -2145,7 +1463,7 @@
     // New servers return immediately. The long-lived promise belongs to the
     // session, so closing/reloading a browser never resubmits the model call.
     if (api.startDistill) {
-      state.phase = "distilling"; state.error = null; render();
+      state.phase = "distilling"; state.error = null; state.errorCode = ""; render();
       try {
         const accepted = await api.startDistill(many || undefined);
         watchDistill({ ...accepted, total: many ? many.length : 1, done: 0, day: many ? many[0] : state.view.day });
@@ -2153,9 +1471,9 @@
         // The response might have been lost after acceptance: recover, don't retry.
         try {
           const running = await api.distilling();
-          if (running) watchDistill(running);
-          else { state.phase = "ready"; state.error = errorText(error); render(); }
-        } catch { state.phase = "ready"; state.error = T.jobLost; render(); }
+          if (running && running.kind !== "project") watchDistill(running);
+          else { state.phase = "ready"; state.error = errorText(error); state.errorCode = (error && error.code) || ""; render(); }
+        } catch { state.phase = "ready"; state.error = T.jobLost; state.errorCode = ""; render(); }
       }
       return;
     }
@@ -2172,6 +1490,7 @@
     } catch (err) {
       state.phase = "ready";
       state.error = errorText(err);
+      state.errorCode = (err && err.code) || "";
       // A failed answer may still have consumed quota. Refresh just its record.
       if (api.usage && state.view) {
         try { state.view.latestRun = (await api.usage(state.view.day)).records[0] || null; }
@@ -2195,10 +1514,29 @@
     }
   }
 
+  async function cancelDistill() {
+    if (state.phase !== "distilling" || !api.cancelJob) return;
+    try {
+      await api.cancelJob(state.job?.id);
+      clearInterval(ticker);
+      state.phase = "ready";
+      state.distillStart = 0;
+      state.batch = null;
+      state.preview = [];
+      toast(T.cancelled);
+      render();
+    } catch (err) {
+      toast(errorText(err));
+    }
+  }
+
   async function chooseDest() {
     try {
-      setView(await api.chooseDepositDir(state.view ? state.view.depositDir : ""));
-      render();
+      const next = await api.chooseDepositDir(state.view ? state.view.depositDir : "");
+      if (next) {
+        setView(next);
+        render();
+      }
     } catch (err) {
       toast(errorText(err));
     }
@@ -2233,7 +1571,7 @@
   // Switch between today and yesterday.
   function otherDay() {
     const v = state.view;
-    if (!v || state.phase === "distilling") return;
+    if (!v || state.switching) return;
     if (!v.daysBack && !v.earlier) return;
     showDay(v.daysBack ? v.todayKey : dayOffset(v.todayKey, -1));
   }
@@ -2241,7 +1579,7 @@
   // Look at another day. Picking today goes back to following the calendar.
   async function showDay(key) {
     const v = state.view;
-    if (!v || state.phase === "distilling" || key === v.day) return;
+    if (!v || state.switching || key === v.day) return;
     // Asked for by name, today is shown even while it is still empty; left
     // alone, the page shows the last day that had work in it.
     state.pick = key;
@@ -2280,6 +1618,9 @@
     },
     usage: () => window.DotjarUsage.open(api, state.view.day, document.documentElement.lang !== "en"),
     distill: () => distill(),
+    cancelJob: cancelDistill,
+    settings: openSettings,
+    projects: () => setTab("projects"),
     paste,
     dest: chooseDest,
     library: openLibrary,
@@ -2294,15 +1635,19 @@
 
   el.stage.addEventListener("change", (e) => {
     if (e.target.matches(".growth-check")) readGrowth(e.target);
+    if (projectsWorkbench && state.tab === "projects") projectsWorkbench.onChange(e);
   });
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
+    if (projectsWorkbench && state.tab === "projects" && el.stage.contains(e.target)) {
+      if (await projectsWorkbench.handleClick(e)) return;
+    }
     const act = e.target.closest("[data-act]");
     if (act && act.dataset.act === "task") return void openTask(Number(act.dataset.index));
     if (act && act.dataset.act === "preview") return void actions.preview(act.dataset.previewId);
     if (act && act.dataset.act === "dot") return void openDot(act.dataset.id);
     if (act && act.dataset.act === "applied") return void openApplied(Number(act.dataset.n));
-    if (act) return void actions[act.dataset.act]();
+    if (act && actions[act.dataset.act]) return void actions[act.dataset.act]();
     const tab = e.target.closest("[data-tab]");
     if (tab) return void setTab(tab.dataset.tab);
     const step = e.target.closest("[data-step]");
@@ -2322,6 +1667,7 @@
 
   el.close.addEventListener("click", () => api.hide());
   el.library.addEventListener("click", openLibrary);
+  if (el.settings) el.settings.addEventListener("click", openSettings);
   el.date.addEventListener("click", (e) => {
     e.stopPropagation();
     if (state.cal.open) closeCal();
@@ -2343,6 +1689,23 @@
     renderRestPop();
     renderRestButton();
   });
+  el.restPop.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-rest-slider]")) return;
+    rest.adjusting = true;
+    const text = T.restMin(Number(e.target.value));
+    e.target.setAttribute("aria-valuetext", text);
+    e.target.closest("label").querySelector("output").textContent = text;
+  });
+  el.restPop.addEventListener("change", (e) => {
+    if (!e.target.matches("[data-rest-slider]")) return;
+    rest.adjusting = false;
+    setRest(e.target.dataset.restSlider, e.target.value);
+  });
+  for (const ev of ["pointerup", "keyup", "focusout"]) {
+    el.restPop.addEventListener(ev, (e) => {
+      if (e.target && e.target.matches && e.target.matches("[data-rest-slider]")) rest.adjusting = false;
+    });
+  }
   el.restPop.addEventListener("click", (e) => {
     e.stopPropagation();
     const set = e.target.closest("[data-rest-set]");
@@ -2362,6 +1725,8 @@
   el.engine.addEventListener("click", switchEngine);
 
   document.addEventListener("keydown", (e) => {
+    // When a modal dialog is open, let the dialog own all keys.
+    if (document.querySelector("dialog[open]")) return;
     // During a rest the keys belong to it: out early, or back when it is over.
     if (rest.status && rest.status.phase === "resting") {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2369,12 +1734,6 @@
       else if (e.key === "Enter" && rest.over && !(document.activeElement && document.activeElement.tagName === "BUTTON")) restAct("done");
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") {
-      e.preventDefault();
-      paste();
-      return;
-    }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (rest.pop) {
       if (e.key === "Escape") closeRestPop();
       return;
@@ -2383,8 +1742,27 @@
       if (e.key === "Escape") closeCal();
       return; // while the calendar is open, it has the keyboard
     }
-    // A focused button handles its own Enter and Space.
-    const onButton = document.activeElement && ["BUTTON", "INPUT"].includes(document.activeElement.tagName);
+    const active = document.activeElement;
+    const tag = active && active.tagName ? active.tagName.toUpperCase() : "";
+    const inEditable = ["INPUT", "TEXTAREA", "SELECT"].includes(tag) || Boolean(active && active.isContentEditable);
+    if (inEditable) {
+      if (e.key === "Escape") active.blur();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") {
+      e.preventDefault();
+      paste();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Focused SVG stars on the galaxy river respond to Enter and Space.
+    if ((e.key === "Enter" || e.key === " ") && active && active.closest && active.closest('.star[data-act="dot"]')) {
+      e.preventDefault();
+      openDot(active.closest('.star[data-act="dot"]').dataset.id);
+      return;
+    }
+    // A focused button, link, or details summary handles its own Enter and Space.
+    const onInteractive = ["BUTTON", "INPUT", "SUMMARY", "A"].includes(tag);
     const deciding = state.tab === "open" && candidates().length > 0 && !focused()?.preview && !state.error;
     switch (e.key) {
       case "Escape":
@@ -2403,11 +1781,11 @@
         e.preventDefault();
         break;
       case "Enter":
-        if (onButton) return;
+        if (onInteractive) return;
         if (deciding) decide("keep");
-        else {
+        else if (state.tab !== "projects") {
           const primary = el.stage.querySelector(".btn.primary[data-act]");
-          if (primary) actions[primary.dataset.act]();
+          if (primary && actions[primary.dataset.act]) actions[primary.dataset.act]();
         }
         break;
       case "Backspace":
@@ -2419,7 +1797,7 @@
         if (state.tab === "open" && focused()) copyDraft();
         break;
       case "r":
-        if (state.view && state.view.stats.sessions) distill();
+        if (state.tab !== "projects" && state.view && state.view.stats.sessions) distill();
         break;
       case "z":
         undo();
@@ -2437,10 +1815,13 @@
         setTab("today");
         break;
       case "2":
-        setTab("open");
+        setTab(projectsWorkbench ? "projects" : "open");
         break;
       case "3":
-        setTab("settled");
+        setTab(projectsWorkbench ? "open" : "settled");
+        break;
+      case "4":
+        if (projectsWorkbench) setTab("settled");
         break;
       default:
         return;
@@ -2528,10 +1909,15 @@
 
   if (api.onShown) api.onShown(entered);
   if (api.onCaptured) api.onCaptured(refresh);
+  let resizeFrame = 0;
   window.addEventListener("resize", () => {
-    paintSky();
-    if (state.tab === "today") renderStage(); // the river is drawn to the window's size
-    else fitPhrases(el.stage.querySelector(".card-title"));
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      paintSky();
+      if (state.tab === "today") renderStage(); // the river is drawn to the window's size
+      else if (state.tab === "open") fitPhrases(el.stage.querySelector(".card-title"));
+    });
   });
 
   // The river is painted in the sky's colours; when the system changes
