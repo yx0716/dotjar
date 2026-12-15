@@ -51,7 +51,7 @@
           row.append(node("h3", `${date} · ${text(...state)}`), node("p", `${r.model || r.engine} · ${consumption(r, zh)}`));
           const details = [];
           if (r.endedAt) details.push(text(`耗时 ${Math.max(0, Math.round((r.endedAt - r.startedAt) / 1000))} 秒`, `${Math.max(0, Math.round((r.endedAt - r.startedAt) / 1000))}s`));
-          if (r.status === "succeeded" && r.found != null) details.push(text(`新增 ${r.found} 颗星`, `${r.found} new stars`));
+          if (r.status === "succeeded" && r.found != null) details.push(text(`新增 ${r.found} 颗星`, r.found === 1 ? "1 new star" : `${r.found} new stars`));
           const u = r.usage;
           for (const [key, cn, en] of [["input", "输入", "Input"], ["output", "输出", "Output"], ["cached", "其中缓存读取", "Cached input subset"], ["written", "其中缓存写入", "Cache write subset"], ["reasoning", "其中推理", "Reasoning output subset"]]) {
             if (u?.[key] != null) details.push(`${text(cn, en)} ${u[key].toLocaleString()}`);
@@ -65,6 +65,12 @@
     }
     refresh.addEventListener("click", load);
     dialog.addEventListener("keydown", (event) => event.stopPropagation());
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) {
+        const r = dialog.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+      }
+    });
     dialog.addEventListener("close", () => { dialog.remove(); if (focus?.isConnected) focus.focus(); });
     document.body.append(dialog); dialog.showModal(); load();
   }

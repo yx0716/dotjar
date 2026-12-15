@@ -294,7 +294,7 @@ function renderNote(note, T) {
           <div class="md">${note.html}</div>
           <p class="src">
             ${l.obsidian ? `<a href="${esc(l.obsidian)}">${esc(T.libObsidian)}</a>` : ""}
-            <a href="${esc(l.file)}">${esc(T.libMarkdown)}</a>
+            <a href="${esc(l.file)}" data-reveal="${esc(note.file)}">${esc(T.libMarkdown)}</a>
             ${from}
             <button class="rm" type="button" data-file="${esc(note.file)}" hidden>${esc(T.libRemove)}</button>
           </p>
@@ -303,12 +303,12 @@ function renderNote(note, T) {
 }
 
 // Something an agent wrote on its own, unfolded the same way as a kept note.
-function renderPointer(p, T) {
+function renderPointer(p, T, anchorId) {
   const part = p.part;
   const where = p.name && part.title !== p.name ? T.libPointer(p.name) : T.libPointerPlain;
   const l = part.gone ? null : links(p.file);
   return `
-      <article class="item note by-agent" id="${markdown.anchorFor(p.file)}" data-kind="${p.kind}" data-by="agent">
+      <article class="item note by-agent" id="${anchorId}" data-kind="${p.kind}" data-by="agent">
         <details>
           <summary>
             <i class="dot"></i>
@@ -318,7 +318,7 @@ function renderPointer(p, T) {
           <div class="md">${part.gone ? `<p>${esc(T.libGone)}</p>` : part.html}${part.cut ? `<p class="more">${esc(T.libCut)}</p>` : ""}</div>
           <p class="src">
             ${l && l.obsidian ? `<a href="${esc(l.obsidian)}">${esc(T.libObsidian)}</a>` : ""}
-            ${l ? `<a href="${esc(l.file)}">${esc(T.libMarkdown)}</a>` : ""}
+            ${l ? `<a href="${esc(l.file)}" data-reveal="${esc(p.file)}">${esc(T.libMarkdown)}</a>` : ""}
             <span>${esc(config.tildify(p.file))}</span>
             <button class="rm" type="button" data-file="${esc(p.file)}" hidden>${esc(T.libHide)}</button>
           </p>
@@ -335,14 +335,24 @@ function renderPage(model, now = new Date()) {
   const totals = Object.fromEntries(KINDS.map((k) => [k, 0]));
   for (const d of model.days) for (const x of [...d.notes, ...d.pointers]) totals[x.kind]++;
 
+  const usedIds = new Set();
+  for (const d of model.days) for (const n of d.notes) usedIds.add(markdown.anchorFor(n.file));
   const days = model.days
     .map((d) => {
       const [date, weekday] = T.libDay(d.day);
+      const ptrHtml = d.pointers
+        .map((p) => {
+          const baseId = markdown.anchorFor(p.file);
+          const anchorId = usedIds.has(baseId) ? `${baseId}-${d.day}` : baseId;
+          usedIds.add(anchorId);
+          return renderPointer(p, T, anchorId);
+        })
+        .join("");
       return `
     <section class="day">
       <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
       ${d.notes.map((n) => renderNote(n, T)).join("")}
-      ${d.pointers.map((p) => renderPointer(p, T)).join("")}
+      ${ptrHtml}
     </section>`;
     })
     .join("");
@@ -365,14 +375,14 @@ function renderPage(model, now = new Date()) {
 <title>${esc(T.library)}</title>
 <style>${LIBRARY_CSS}</style>
 </head>
-<body data-removed="${esc(T.libRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}">
+<body data-removed="${esc(T.libRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
 <header class="top">
   <h1>${esc(T.library)}</h1>
   <p class="sum">${esc(T.libSummary(model.notes, model.pointers))}${gap}${esc(stamp)}</p>
   ${renderChart(model, today, T)}
 </header>
 <nav class="bar">
-  <input id="q" type="search" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
+  <input id="q" type="search" aria-label="${esc(T.libSearch)}" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
   <div class="chips">${chips}<button class="chip" type="button" data-by="you" aria-pressed="false">${esc(T.onlyMine)}</button></div>
 </nav>
 <main>
@@ -410,29 +420,30 @@ const LIBRARY_CSS = `
 }
 :root {
   color-scheme: dark;
-  --sky-top: #04050e;
-  --sky-mid: #0a0e2b;
-  --sky-low: #160f35;
-  --veil: 6 7 22;
+  --sky-top: #030612;
+  --sky-mid: #070e23;
+  --sky-low: #0b1634;
+  --veil: 4 7 18;
   --washes:
-    radial-gradient(58% 48% at 10% 6%, rgb(96 74 224 / 0.26), transparent 72%), radial-gradient(46% 42% at 94% 16%, rgb(214 72 152 / 0.09), transparent 72%),
-    radial-gradient(56% 46% at 84% 100%, rgb(22 164 172 / 0.09), transparent 72%), radial-gradient(48% 40% at 6% 100%, rgb(122 84 224 / 0.1), transparent 72%);
-  --glass: rgb(17 19 46 / 0.7);
-  --ink: rgb(255 255 255 / 0.95);
-  --soft: rgb(228 232 255 / 0.7);
-  --faint: rgb(214 220 255 / 0.44);
-  --line: rgb(255 255 255 / 0.11);
-  --fill: rgb(255 255 255 / 0.075);
-  --fill-strong: rgb(255 255 255 / 0.15);
-  --glass-edge: rgb(255 255 255 / 0.15);
-  --glass-shadow: 0 44px 100px -28px rgb(0 0 0 / 0.75), 0 2px 8px rgb(0 0 0 / 0.35);
-  --solid: #fff;
-  --on-solid: #0b0d22;
-  --craft: #f4d566;
-  --strategy: #79d6cc;
-  --lesson: #8ea8f0;
-  --trap: #f29a9c;
-  --memory: #b7a9e6;
+    radial-gradient(64% 48% at 50% -4%, rgb(68 112 255 / 0.18), transparent 72%),
+    radial-gradient(46% 42% at 14% 18%, rgb(48 156 248 / 0.1), transparent 70%),
+    radial-gradient(50% 44% at 86% 86%, rgb(88 106 245 / 0.11), transparent 72%);
+  --glass: rgb(10 16 36 / 0.78);
+  --ink: #f6f8ff;
+  --soft: rgb(212 225 252 / 0.8);
+  --faint: rgb(180 198 240 / 0.52);
+  --line: rgb(176 204 255 / 0.12);
+  --fill: rgb(164 196 255 / 0.075);
+  --fill-strong: rgb(176 206 255 / 0.15);
+  --glass-edge: rgb(196 220 255 / 0.16);
+  --glass-shadow: 0 36px 90px -22px rgb(0 2 10 / 0.84), 0 4px 16px rgb(0 2 10 / 0.45);
+  --solid: #f8faff;
+  --on-solid: #080d20;
+  --craft: #ffd86b;
+  --strategy: #5eead4;
+  --lesson: #8ab4ff;
+  --trap: #fda4af;
+  --memory: #c4b5fd;
   --accent: var(--lesson);
   --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --round: ui-rounded, "SF Pro Rounded", var(--sans);
@@ -442,17 +453,17 @@ const LIBRARY_CSS = `
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --sky-top: #1a2440;
-    --sky-mid: #202c4a;
-    --sky-low: #253453;
-    --veil: 27 37 62;
-    --soft: rgb(230 236 246 / 0.76);
-    --faint: rgb(212 222 238 / 0.5);
+    --sky-top: #060b1d;
+    --sky-mid: #0b1533;
+    --sky-low: #102048;
+    --veil: 7 13 31;
+    --soft: rgb(220 232 255 / 0.84);
+    --faint: rgb(188 206 245 / 0.56);
     --washes:
-      radial-gradient(22% 14% at 11% 72%, rgb(150 222 220 / 0.32), transparent 70%), radial-gradient(20% 13% at 91% 62%, rgb(246 214 180 / 0.28), transparent 70%),
-      radial-gradient(46% 32% at 7% 74%, rgb(70 166 180 / 0.76), transparent 68%), radial-gradient(44% 30% at 95% 57%, rgb(208 124 146 / 0.56), transparent 68%),
-      radial-gradient(62% 34% at 46% 58%, rgb(58 98 160 / 0.78), transparent 70%);
-    --glass: rgb(24 34 60 / 0.76);
+      radial-gradient(66% 50% at 50% -6%, rgb(72 128 255 / 0.22), transparent 72%),
+      radial-gradient(48% 40% at 12% 24%, rgb(52 178 248 / 0.13), transparent 70%),
+      radial-gradient(52% 44% at 88% 82%, rgb(96 122 252 / 0.14), transparent 72%);
+    --glass: rgb(11 19 44 / 0.8);
   }
 }
 :lang(en){--hand:var(--sans);--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
@@ -514,9 +525,9 @@ h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spa
   content: "";
   position: absolute;
   inset: 0;
-  padding: 1.2px;
+  padding: 1px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgb(126 226 182 / 0.75), rgb(140 160 244 / 0.5) 30%, rgb(242 168 190 / 0.6) 58%, rgb(246 228 126 / 0.7) 82%, rgb(126 226 182 / 0.6));
+  background: linear-gradient(168deg, rgb(255 255 255 / 0.24), rgb(174 206 255 / 0.1) 42%, color-mix(in srgb, var(--k, var(--accent)) 28%, transparent));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -546,6 +557,7 @@ summary .dot{align-self:start;margin-top:.5em}
 .md pre{padding:12px 14px;border-radius:12px;background:var(--fill);overflow-x:auto}
 .md pre code{padding:0;background:none}
 .md strong{font-weight:500;color:var(--k,var(--ink))}
+.md .wikilink{padding:0 5px;border-radius:5px;background:var(--fill);color:var(--k,var(--lesson))}
 .md blockquote{padding:10px 16px;border-left:3px solid var(--k,var(--line));border-radius:0 12px 12px 0;background:color-mix(in srgb,var(--k,transparent) 9%,transparent);color:var(--ink)}
 .md blockquote>:last-child{margin-bottom:0}
 .md .table{margin:0 0 .9em;overflow-x:auto}
@@ -575,7 +587,10 @@ const LIBRARY_JS = `
   var items = [].slice.call(document.querySelectorAll(".item"));
   var days = [].slice.call(document.querySelectorAll(".day"));
   var none = document.querySelector(".none");
-  var texts = items.map(function (el) { return el.textContent.toLowerCase(); });
+  var texts = items.map(function (el) {
+    var parts = [el.querySelector(".t"), el.querySelector(".p"), el.querySelector(".md")];
+    return parts.map(function (n) { return n ? n.textContent : ""; }).join(" ").toLowerCase();
+  });
   function apply() {
     var words = q.value.toLowerCase().split(/\\s+/).filter(Boolean);
     var kinds = chips.filter(function (c) { return c.dataset.kind && c.getAttribute("aria-pressed") === "true"; }).map(function (c) { return c.dataset.kind; });
@@ -614,8 +629,16 @@ const LIBRARY_JS = `
   window.addEventListener("hashchange", reveal);
   reveal();
 
-  // Served by dotjar (not opened as a file): things can be taken out again.
-  if (location.protocol !== "http:") return;
+  // Served by dotjar (not opened as a file): things can be revealed in Finder or taken out again.
+  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  var revealLabel = document.body.dataset.revealLabel;
+  [].slice.call(document.querySelectorAll("a[data-reveal]")).forEach(function (a) {
+    if (revealLabel) a.textContent = revealLabel;
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      call("reveal", a.dataset.reveal).catch(function (err) { say(err.message, false); });
+    });
+  });
   var snack = document.querySelector(".snack");
   var last = null;
   var timer = null;
@@ -661,27 +684,55 @@ const LIBRARY_JS = `
 })();
 `;
 
-function build(cfg = config.load(), now = new Date(), language) {
-  const file = libraryPath();
-  const html = renderPage(collect(cfg, language), now);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, html);
-  fs.renameSync(tmp, file);
-  // Keep the same relative font URLs working when the page is opened as a file.
-  const fontDir = path.join(path.dirname(file), "fonts");
+const sourceFontCache = new Map();
+const verifiedFontStamps = new Map();
+
+function sourceFontBytes(source) {
+  if (!sourceFontCache.has(source)) sourceFontCache.set(source, fs.readFileSync(source));
+  return sourceFontCache.get(source);
+}
+
+function fontStamp(st) {
+  return `${st.mtimeMs}:${st.size}:${st.ino}`;
+}
+
+function syncFonts(fontDir) {
   for (const name of ["huiwen-mincho-titles.woff", "lxgw-wenkai-regular.woff", "lxgw-wenkai-medium.woff"]) {
     try {
       const source = path.join(__dirname, "../overlay/fonts", name);
       const target = path.join(fontDir, name);
       fs.mkdirSync(fontDir, { recursive: true });
-      if (!fs.existsSync(target) || !fs.readFileSync(target).equals(fs.readFileSync(source))) {
-        fs.copyFileSync(source, target);
+      const srcBytes = sourceFontBytes(source);
+      if (fs.existsSync(target)) {
+        const st = fs.statSync(target);
+        const stamp = fontStamp(st);
+        if (verifiedFontStamps.get(target) === stamp) continue;
+        if (st.size === srcBytes.length && fs.readFileSync(target).equals(srcBytes)) {
+          verifiedFontStamps.set(target, stamp);
+          continue;
+        }
       }
+      fs.copyFileSync(source, target);
+      verifiedFontStamps.set(target, fontStamp(fs.statSync(target)));
     } catch {
       // Fonts are optional: a missing asset or unwritable folder uses fallbacks.
     }
   }
+}
+
+function build(cfg = config.load(), now = new Date(), language) {
+  const file = libraryPath();
+  const html = renderPage(collect(cfg, language), now);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${require("crypto").randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, html);
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  // Keep the same relative font URLs working when the page is opened as a file.
+  syncFonts(path.join(path.dirname(file), "fonts"));
   return file;
 }
 

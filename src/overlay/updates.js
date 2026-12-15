@@ -80,7 +80,7 @@
       }
       const changed = JSON.stringify(next) !== JSON.stringify(state);
       state = next;
-      trigger.textContent = state.available && state.skipped !== state.latest ? say("有更新", "Update available") : say("更新", "Updates");
+      syncTriggerLabel();
       if (changed && !busy) render();
     } catch (e) {
       if (!active()) { error = e.message; if (!busy) render(); }
@@ -99,6 +99,15 @@
   dialog.addEventListener("close", () => { clearInterval(timer); trigger.focus(); });
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
   dialog.addEventListener("click", (event) => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
+  function syncTriggerLabel() {
+    trigger.textContent = state?.available && state.skipped !== state.latest ? say("有更新", "Update available") : say("更新", "Updates");
+  }
+  if (typeof MutationObserver === "function") {
+    new MutationObserver(() => {
+      syncTriggerLabel();
+      if (dialog.open && !busy) render();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  }
   refresh();
   setInterval(refresh, 60000);
 })();

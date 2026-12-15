@@ -8,6 +8,7 @@ const path = require("path");
 
 const { gistOf, isLinkLine } = require("./durable");
 const { AGENT_NAME } = require("./agents");
+const { redactSecrets } = require("./redact");
 
 const MAX_GISTS = 4;
 const EXCERPT_LIMIT = 420;
@@ -133,6 +134,7 @@ function buildDigest(sessions, options = {}) {
     text = text.slice(0, budget) + "\n…（材料过长，后面的略去）…";
     truncated = true;
   }
+  text = redactSecrets(text);
   const perAgent = new Map();
   for (const s of sessions) perAgent.set(s.agent, (perAgent.get(s.agent) || 0) + 1);
   return {

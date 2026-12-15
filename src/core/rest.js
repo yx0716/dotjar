@@ -43,7 +43,10 @@ function settings(cfg) {
   return {
     enabled: Boolean(raw.enabled),
     everyMin: whole(raw.everyMin, 1, 240, DEFAULTS.everyMin),
-    forMin: whole(raw.forMin, 1, 60, DEFAULTS.forMin),
+    forMin: (() => {
+      const n = Math.round(Number(raw.forMin) * 2) / 2;
+      return Number.isFinite(n) && n >= 0.5 && n <= 60 ? n : DEFAULTS.forMin;
+    })(),
   };
 }
 
@@ -159,19 +162,22 @@ function stateFile() {
   return path.join(dataDir(), "rest.json");
 }
 
-function dayOf(ts) {
+function dayOf(ts, startHour = 4) {
   const d = new Date(ts);
+  const h = Number.isInteger(startHour) && startHour >= 0 && startHour <= 23 ? startHour : 4;
+  if (d.getHours() < h) d.setDate(d.getDate() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function loadState(now) {
+function loadState(now, startHour = 4) {
+  const currentDay = dayOf(now, startHour);
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(), "utf8"));
-    if (s && s.day === dayOf(now)) return { day: s.day, count: Number(s.count) || 0, lastEnd: Number(s.lastEnd) || 0 };
+    if (s && s.day === currentDay) return { day: s.day, count: Number(s.count) || 0, lastEnd: Number(s.lastEnd) || 0 };
   } catch {
     // nothing kept yet
   }
-  return { day: dayOf(now), count: 0, lastEnd: 0 };
+  return { day: currentDay, count: 0, lastEnd: 0 };
 }
 
 // One per host (the web server, the desktop shell). `collect(from, to)`
@@ -183,7 +189,11 @@ function createRest(options) {
   const onDue = options.onDue || (() => {});
   const conf = () => settings(options.getConfig());
 
-  let kept = loadState(now());
+  const startHour = () => {
+    const c = options.getConfig && options.getConfig();
+    return c && Number.isInteger(c.dayStartHour) ? c.dayStartHour : 4;
+  };
+  let kept = loadState(now(), startHour());
   let phase = "idle"; // idle | resting
   let startedAt = 0;
   let endsAt = 0;
@@ -202,7 +212,8 @@ function createRest(options) {
   }
 
   function today() {
-    if (kept.day !== dayOf(now())) kept = { day: dayOf(now()), count: 0, lastEnd: kept.lastEnd };
+    const cur = dayOf(now(), startHour());
+    if (kept.day !== cur) kept = { day: cur, count: 0, lastEnd: kept.lastEnd };
     return kept;
   }
 

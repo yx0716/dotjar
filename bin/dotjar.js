@@ -26,11 +26,14 @@ const USAGE = `用法：dotjar [命令]
                 --purge 连数据目录一起移到废纸篓  --yes 不再询问  --entry-dir <命令目录>
 
   scan          扫描今天：有多少段工作，agent 已经写下了什么
+  projects      列出近期活跃项目与跨天会话、纠偏回合及复盘状态（--days <天数>，默认 14）
+  retro [项目]  按项目跨天聚合对话转折与 Git 提交证据，生成规则补丁、第一性原理复盘与盲区追问
+                默认识别当前所在 Git 仓库或最近活跃项目；--days <天数>  --save 归档复盘文档  --apply-rules 写回规则补丁
   digest        打印会交给模型的材料
   prompt        打印完整的打捞提示词
   distill       打捞今天，结果写入台账
   show          打印今天台账里的候选
-  library       重新生成星罐（所有留下的笔记合成一个 HTML），打印它的路径
+  library       重新生成沉淀库（所有留下的笔记与复盘合成一个 HTML），打印它的路径
 `;
 
 // How this was started, so that what is printed can be typed back as it is:
@@ -119,6 +122,58 @@ async function main() {
     return;
   }
 
+  if (cmd === "projects") {
+    const projects = require("../src/core/projects");
+    const days = option("--days") ? Number(option("--days")) : 14;
+    const res = await projects.listProjects(cfg, { days });
+    if (!res.projects.length) {
+      line(`最近 ${res.days} 天没有识别到项目会话记录。`);
+      return;
+    }
+    line(`最近 ${res.days} 天活跃项目（共 ${res.projects.length} 个）：`);
+    for (const p of res.projects) {
+      const ruleTag = p.ruleFiles.length ? `规则：${p.ruleFiles.join("/")}` : "尚无 AGENTS.md";
+      const retroTag = p.retro ? `已复盘（新增 ${p.turnsSinceRetro} 次提问）` : "未复盘";
+      line(`  [${p.label}] ${p.sessions} 段会话 · ${p.turns} 次提问（纠偏/约束 ${p.correctionTurns} 次）· ${ruleTag} · ${retroTag}`);
+    }
+    return;
+  }
+
+  if (cmd === "retro") {
+    const fs = require("fs");
+    const path = require("path");
+    const projects = require("../src/core/projects");
+    const rawArgs = process.argv.slice(3);
+    const days = option("--days") ? Number(option("--days")) : 14;
+    const shouldSave = rawArgs.includes("--save");
+    const shouldApply = rawArgs.includes("--apply-rules");
+    let target = "";
+    for (let i = 0; i < rawArgs.length; i++) {
+      if (rawArgs[i] === "--days") { i++; continue; }
+      if (rawArgs[i].startsWith("--")) continue;
+      target = rawArgs[i];
+      break;
+    }
+    if (!target && fs.existsSync(path.join(process.cwd(), ".git"))) target = process.cwd();
+    process.stderr.write(`正在按项目聚合跨天对话与 Git 证据并执行深度复盘（近 ${days} 天）…\n`);
+    const res = await projects.distillProject(cfg, target, { days });
+    const retro = res.detail.retro;
+    const cost = res.costUsd == null ? "" : `，参考费用 $${res.costUsd.toFixed(4)}`;
+    process.stderr.write(`复盘完成：${res.detail.label}（分析 ${retro.sessionsAnalyzed} 段会话、${retro.commitsAnalyzed} 次 Git 提交，用时 ${Math.round((res.durationMs || 0) / 1000)} 秒${cost}）\n\n`);
+    printProjectRetro(res.detail);
+    if (shouldApply && retro.rulePatches.length) {
+      for (const patch of retro.rulePatches) {
+        const applied = projects.applyRulePatch(cfg, res.detail.id, patch.id);
+        line(`✓ 已将规则补丁「${patch.section}」写回 ${applied.targetLabel}`);
+      }
+    }
+    if (shouldSave) {
+      const saved = projects.saveProjectSynthesis(cfg, res.detail.id, { archive: true });
+      require("../src/core/library").build(cfg);
+      line(`✓ 已归档项目复盘文档：${saved.savedFileLabel}`);
+    }
+    return;
+  }
   if (cmd === "distill") {
     process.stderr.write("正在打捞…\n");
     const res = await dotjar.distillToday(cfg);
@@ -170,7 +225,7 @@ async function main() {
       line(`这个终端可以关了。停掉：${again("stop")}`);
       // Run through npx it lives in npx's cache, which is no place for
       // something the system is to start at every login.
-      line(viaNpx ? "想登录时自动启动、以后只开收藏夹：先 npm install -g github:yx0716/dotjar，再 dotjar service install" : `想登录时自动启动、以后只开收藏夹：${again("service install")}`);
+      line(!process.env.DOTJAR_MANAGED_ROOT && viaNpx ? "想一键更新并设置登录自启：先运行 npx --yes github:yx0716/dotjar install-managed，再运行 dotjar service install" : `想登录时自动启动、以后只开收藏夹：${again("service install")}`);
     }
     return;
   }
@@ -259,6 +314,34 @@ async function main() {
   process.stderr.write(`没有 ${cmd} 这个命令。\n\n`);
   process.stdout.write(USAGE);
   process.exitCode = 1;
+}
+
+function printProjectRetro(detail) {
+  const r = detail.retro;
+  line(`# ${r.campaignTitle}（${detail.label}）`);
+  if (r.summary) line(`\n${r.summary}`);
+  line("\n--- 1. 项目规则自演化补丁 ---");
+  if (!r.rulePatches.length) {
+    line("（本阶段未发现需要新增的项目级规则，或现有规则已覆盖）");
+  } else {
+    for (const p of r.rulePatches) {
+      line(`\n[${p.targetFile}] ${p.section}`);
+      if (p.evidence) line(`依据：${p.evidence}`);
+      line(p.content.split("\n").map((l) => "  " + l).join("\n"));
+    }
+  }
+  line(`\n--- 2. 第一性原理项目复盘：${r.synthesis.title} ---`);
+  if (r.synthesis.topicHint) line(`建议知识库专题：${r.synthesis.topicHint}`);
+  line(`\n${r.synthesis.markdown}`);
+  if (r.delegationAudit.length) {
+    line("\n--- 3. 反认知卸载自检追问 ---");
+    for (const a of r.delegationAudit) {
+      line(`- 取舍/假设：${a.decision}`);
+      if (a.risk) line(`  潜在风险：${a.risk}`);
+      line(`  核验追问：${a.question}`);
+    }
+  }
+  line();
 }
 
 function printCandidates(v) {

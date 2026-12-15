@@ -204,7 +204,7 @@ test("activation commits only after health checks; failures and interrupted swit
     assert.equal(fs.existsSync(ops.gateFile()), false);
   }
 });
-test("managed supervisor performs a real service switch and rolls back a crashing release on the same port and token", { timeout: 25000 }, async (t) => {
+test("managed supervisor performs a real service switch and rolls back a crashing release on the same port and token", { timeout: 25000, skip: process.platform !== "darwin" }, async (t) => {
   const base = temp(t), data = path.join(base, "data"), before = process.env.DOTJAR_HOME;
   const previousRoot = process.env.DOTJAR_INSTALL_ROOT;
   process.env.DOTJAR_INSTALL_ROOT = base;
@@ -264,7 +264,7 @@ test("managed supervisor performs a real service switch and rolls back a crashin
   assert.equal(fs.readFileSync(path.join(data, "precious-note.md"), "utf8"), "Keep me");
 });
 
-test("a pinned install fetches that release and verifies its signed version", async () => {
+test("a pinned install fetches that release and verifies its signed version", { skip: process.platform !== "darwin" }, async () => {
   const f = fixture();
   const requested = [];
   const { latest } = require("../src/update/release");

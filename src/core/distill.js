@@ -296,6 +296,10 @@ function commonBinDirs(home = os.homedir()) {
   ];
 }
 
+function findAgy(configured) {
+  return findCli("agy", configured);
+}
+
 function findClaude(configured) {
   return findCli("claude", configured);
 }
@@ -357,13 +361,22 @@ function parseCliOutput(stdout) {
   return meta;
 }
 
-const claudeStreaming = new Map();
-function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, signal, onText, onUsage }) {
-  if (onText && !claudeStreaming.has(claudePath)) {
+const claudeCaps = new Map();
+function probeClaude(claudePath) {
+  if (!claudeCaps.has(claudePath)) {
     const probe = require("child_process").spawnSync(claudePath, ["--help"], { encoding: "utf8", timeout: 8000, env: cliEnv() });
-    claudeStreaming.set(claudePath, (probe.stdout || "").includes("--include-partial-messages"));
+    const help = probe.stdout || "";
+    claudeCaps.set(claudePath, {
+      streaming: help.includes("--include-partial-messages"),
+      strictMcp: help.includes("--strict-mcp-config"),
+    });
   }
-  const streaming = onText && claudeStreaming.get(claudePath);
+  return claudeCaps.get(claudePath);
+}
+
+function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, signal, onText, onUsage }) {
+  const caps = (onText || !claudeCaps.has(claudePath)) ? probeClaude(claudePath) : claudeCaps.get(claudePath);
+  const streaming = Boolean(onText && caps.streaming);
   return new Promise((resolve, reject) => {
     const args = [
       "-p",
@@ -373,6 +386,7 @@ function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, sig
       "--no-session-persistence",
       "--append-system-prompt", SYSTEM_NUDGE,
     ];
+    if (caps.strictMcp) args.push("--strict-mcp-config");
     if (streaming) args.push("--verbose", "--include-partial-messages");
     if (model) args.push("--model", model);
     let child;
@@ -454,6 +468,142 @@ function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, sig
     });
     child.stdin.on("error", () => {}); // the close handler reports a dead child
     child.stdin.end(prompt);
+  });
+}
+
+// ---------------------------------------------------------- Neon (`agy` CLI)
+
+function cleanAgyConversation(agyPath, conversationId) {
+  if (!agyPath || !conversationId || !/^[0-9a-f-]{20,}$/i.test(conversationId)) return;
+  try {
+    const cleaner = spawn(agyPath, ["conversations", "clean", "-y", conversationId], {
+      env: cliEnv(),
+      stdio: "ignore",
+      detached: true,
+    });
+    cleaner.on("error", () => {});
+    cleaner.unref();
+  } catch {
+    // best-effort ephemeral cleanup
+  }
+}
+
+function runNeon({ agyPath, model = "gemini-4-neon-high", prompt, timeoutMs = TIMEOUT_MS, signal, onText, onUsage }) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "dotjar-neon-"));
+    const targetModel = String(model || "gemini-4-neon-high").trim() || "gemini-4-neon-high";
+    const args = [
+      "--input-format", "stream-json",
+      "--output-format", "stream-json",
+      "--disable-slash-commands",
+      "--sandbox",
+      "--model", targetModel,
+    ];
+    let child;
+    try {
+      child = spawn(agyPath, args, { cwd: runDir, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    } catch (err) {
+      fs.rmSync(runDir, { recursive: true, force: true });
+      reject(err);
+      return;
+    }
+    let line = "", text = "", measured = null, resultObj = null, conversationId = "", resolvedModel = targetModel;
+    let stderr = "";
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      fs.rmSync(runDir, { recursive: true, force: true });
+      cleanAgyConversation(agyPath, conversationId);
+      if (value instanceof Error && measured && !value.usage) value.usage = measured;
+      fn(value);
+    };
+    const onAbort = () => {
+      child.kill("SIGTERM");
+      finish(reject, new Error("已取消"));
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      finish(reject, new Error(`neon 超过 ${Math.round(timeoutMs / 1000)} 秒没有返回`));
+    }, timeoutMs);
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+
+    function streamEvent(raw) {
+      let msg;
+      try { msg = JSON.parse(raw); } catch { return; }
+      if (msg.conversation_id) conversationId = msg.conversation_id;
+      if (msg.event === "init" && msg.init) {
+        if (msg.init.model) resolvedModel = msg.init.model;
+      } else if (msg.event === "step_update" && msg.step_update) {
+        const step = msg.step_update;
+        if (step.conversation_id) conversationId = step.conversation_id;
+        if (step.step_type === "agent_response" && typeof step.text_delta === "string" && step.text_delta) {
+          text += step.text_delta;
+          if (text.length > 2 * 1024 * 1024) throw new Error("模型返回的内容过长");
+          onText?.(text);
+        }
+        if (step.usage) {
+          measured = usage.normalize("neon-cli", step.usage);
+          onUsage?.(measured);
+        }
+      } else if (msg.event === "result" && msg.result) {
+        resultObj = msg.result;
+        if (resultObj.conversation_id) conversationId = resultObj.conversation_id;
+        if (resultObj.usage) {
+          measured = usage.normalize("neon-cli", resultObj.usage);
+          onUsage?.(measured);
+        }
+      }
+    }
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (done) return;
+      try {
+        line += chunk;
+        if (line.length > 4 * 1024 * 1024) throw new Error("模型事件过长");
+        let end;
+        while ((end = line.indexOf("\n")) >= 0) {
+          const item = line.slice(0, end);
+          line = line.slice(end + 1);
+          if (item.trim()) streamEvent(item);
+        }
+      } catch (err) {
+        child.kill("SIGTERM");
+        finish(reject, err);
+      }
+    });
+    child.stderr.on("data", (b) => (stderr = (stderr + b).slice(-4000)));
+    child.on("error", (err) => finish(reject, err));
+    child.on("close", (code) => {
+      if (done) return;
+      try {
+        if (line.trim()) streamEvent(line);
+      } catch (err) {
+        finish(reject, err);
+        return;
+      }
+      if (resultObj && resultObj.status && resultObj.status !== "SUCCESS") {
+        const err = new Error(`neon 报错：${String(resultObj.error || resultObj.status).slice(0, 300)}`);
+        err.usage = measured;
+        finish(reject, err);
+        return;
+      }
+      const finalText = String((resultObj && typeof resultObj.response === "string" ? resultObj.response : text) || "");
+      if (code !== 0 || !finalText.trim()) {
+        const err = new Error(`neon 没有给出结果${code ? `（退出码 ${code}）` : ""}：${stderr.trim().split("\n").pop() || "没有错误输出"}`);
+        err.usage = measured;
+        finish(reject, err);
+        return;
+      }
+      const durationMs = typeof resultObj?.duration_seconds === "number" ? Math.round(resultObj.duration_seconds * 1000) : Date.now() - started;
+      finish(resolve, { text: finalText, costUsd: null, durationMs, model: resolvedModel, usage: measured });
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify({ event: "user", message: { content: `${SYSTEM_NUDGE}\n\n${prompt}` } }) + "\n");
   });
 }
 
@@ -630,23 +780,23 @@ async function runOpenAI({ baseUrl, model, apiKey, prompt, timeoutMs = TIMEOUT_M
 function engines(config) {
   const api = apiSettings(config);
   return [
-    { id: "claude-cli", available: Boolean(findClaude(config.claudePath)) },
-    { id: "codex-cli", available: Boolean(findCodex(config.codexPath)) },
+    { id: "neon-cli", available: Boolean(findAgy(config.agyPath)), model: config.neonModel || "gemini-4-neon-high" },
+    { id: "claude-cli", available: Boolean(findClaude(config.claudePath)), model: config.model || "sonnet" },
+    { id: "codex-cli", available: Boolean(findCodex(config.codexPath)), model: config.codexModel || "" },
     { id: "openai", available: Boolean(api.baseUrl && api.model), model: api.model },
   ];
 }
 
-// The engine actually used. Left on "auto" (the default), it is whichever
-// this machine has, so a first try does not fail for want of `claude` when
-// `codex` is sitting right there. With none at all it stays on Claude, whose
-// error says what to install.
+// The engine actually used. Left on "auto" (the default), Neon (`agy`) is
+// preferred first, followed by Claude, Codex, and any configured API endpoint.
 function resolveEngine(config) {
-  if (ENGINE_IDS.includes(config.engine)) return config.engine;
+  const chosen = config.engine === "neon" ? "neon-cli" : config.engine;
+  if (ENGINE_IDS.includes(chosen)) return chosen;
   const first = engines(config).find((e) => e.available);
-  return first ? first.id : "claude-cli";
+  return first ? first.id : "neon-cli";
 }
 
-const ENGINE_IDS = ["claude-cli", "codex-cli", "openai"];
+const ENGINE_IDS = ["neon-cli", "claude-cli", "codex-cli", "openai"];
 
 function fail(message, code) {
   const err = new Error(message);
@@ -654,47 +804,82 @@ function fail(message, code) {
   return err;
 }
 
-async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, language, signal, run, onProgress }) {
+async function runModel({ config, cwd, dayKey, prompt, signal, run, onText }) {
   require("./instance").assertModel();
-  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
   const engine = resolveEngine(config);
-  const record = runs.start(dayKey, engine, engine === "openai" ? config.api?.model : engine === "codex-cli" ? config.codexModel : config.model);
+  let api = null, agyPath = null, codexPath = null, claudePath = null;
+  if (engine === "openai") {
+    api = apiSettings(config);
+    if (!api.baseUrl || !api.model) {
+      throw fail("还没配置模型接口。可在右上角「设置」或 ~/.dotjar/config.json 的 api 里填写 baseUrl 和 model（密钥填 apiKey，或用 apiKeyEnv 指向环境变量）。", "NO_API");
+    }
+  } else if (engine === "neon-cli") {
+    agyPath = findAgy(config.agyPath);
+    if (!agyPath) {
+      throw fail(
+        config.engine === "neon-cli" || config.engine === "neon"
+          ? "找不到 agy 命令（Neon 分析依赖本机 Antigravity CLI）。请确认 ~/.local/bin/agy 已安装并登录，或切换为 Claude / Codex / 模型接口。"
+          : "这台机器上没找到 agy（Neon）、claude 或 codex 命令。装上其中一个，或打开右上角「设置」配置 OpenAI 兼容接口。",
+        config.engine === "neon-cli" || config.engine === "neon" ? "NO_NEON" : "NO_CLI"
+      );
+    }
+  } else if (engine === "codex-cli") {
+    codexPath = findCodex(config.codexPath);
+    if (!codexPath) throw fail("找不到 codex 命令。在终端运行 which codex 确认已安装，或者换成 Neon / Claude / 模型接口。", "NO_CODEX");
+  } else {
+    claudePath = findClaude(config.claudePath);
+    if (!claudePath) {
+      throw fail("这台机器上没找到 agy（Neon）、claude 或 codex 命令。装上其中一个；或者打开页面右上角「设置」填一个 OpenAI 兼容的接口。", "NO_CLI");
+    }
+  }
+  const configuredModel =
+    engine === "openai"
+      ? config.api?.model
+      : engine === "neon-cli"
+        ? config.neonModel || "gemini-4-neon-high"
+        : engine === "codex-cli"
+          ? config.codexModel
+          : config.model;
+  const record = runs.start(dayKey, engine, configuredModel);
+  const onUsage = (measured) => runs.update(record, { usage: measured, usageComplete: false });
+  let res;
+  try {
+    if (signal?.aborted) throw new Error("已取消");
+    if (engine === "openai") {
+      res = await (run || runOpenAI)({ ...api, prompt, signal, onText, onUsage });
+    } else if (engine === "neon-cli") {
+      res = await (run || runNeon)({ agyPath, model: config.neonModel || "gemini-4-neon-high", prompt, cwd, signal, onText, onUsage });
+    } else if (engine === "codex-cli") {
+      res = await (run || runCodex)({ codexPath, model: config.codexModel, effort: config.codexEffort, prompt, cwd, signal, onText, onUsage });
+    } else {
+      res = await (run || runClaude)({ claudePath, model: config.model, prompt, cwd, signal, onText, onUsage });
+    }
+    // Persist accounting before interpreting the model's answer: invalid JSON
+    // can still cost tokens. Never retain the prompt, reply or raw CLI logs.
+    runs.update(record, { usage: res.usage || record.usage || usage.normalize(engine, null, res.costUsd), usageComplete: true, model: res.model || record.model });
+    return { res, record, engine };
+  } catch (error) {
+    runs.update(record, { status: signal?.aborted || error.message === "已取消" ? "cancelled" : "failed", endedAt: Date.now(), usage: error.usage || record.usage });
+    throw error;
+  }
+}
+
+async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, language, signal, run, onProgress }) {
+  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
   let previous = "";
   const onText = onProgress ? (text) => {
     const items = normalizeItems({ items: require("./partial-items").partialItems(text) });
     const key = JSON.stringify(items);
     if (key !== previous) { previous = key; onProgress(items); }
   } : undefined;
-  const onUsage = (measured) => runs.update(record, { usage: measured, usageComplete: false });
-  let res;
+  const { res, record } = await runModel({ config, cwd, dayKey, prompt, signal, run, onText });
   try {
-    if (signal?.aborted) throw new Error("已取消");
-    if (engine === "openai") {
-      const api = apiSettings(config);
-      if (!api.baseUrl || !api.model) {
-        throw fail("还没配置模型接口。在 ~/.dotjar/config.json 的 api 里填写 baseUrl 和 model（密钥填 apiKey，或用 apiKeyEnv 指向环境变量）。", "NO_API");
-      }
-      res = await (run || runOpenAI)({ ...api, prompt, signal, onText, onUsage });
-    } else if (engine === "codex-cli") {
-      const codexPath = findCodex(config.codexPath);
-      if (!codexPath) throw fail("找不到 codex 命令。在终端运行 which codex 确认已安装，或者换成 Claude 来整理。", "NO_CODEX");
-      res = await (run || runCodex)({ codexPath, model: config.codexModel, effort: config.codexEffort, prompt, cwd, signal, onText, onUsage });
-    } else {
-      const claudePath = findClaude(config.claudePath);
-      if (!claudePath) {
-        throw fail("这台机器上没找到 claude 或 codex 命令。装上其中一个；都装不了的话，在 ~/.dotjar/config.json 的 api 里填一个 OpenAI 兼容的接口。", "NO_CLI");
-      }
-      res = await (run || runClaude)({ claudePath, model: config.model, prompt, cwd, signal, onText, onUsage });
-    }
-    // Persist accounting before interpreting the model's answer: invalid JSON
-    // can still cost tokens. Never retain the prompt, reply or raw CLI logs.
-    runs.update(record, { usage: res.usage || record.usage || usage.normalize(engine, null, res.costUsd), usageComplete: true, model: res.model || record.model });
     const parsed = extractJson(res.text);
     const items = normalizeItems(parsed);
     runs.update(record, { status: "succeeded", endedAt: Date.now(), found: items.length });
     return { items, tasks: normalizeTasks(parsed), growth: normalizeGrowth(parsed, kept), costUsd: res.costUsd, durationMs: res.durationMs, model: res.model || config.model, runRecord: record };
   } catch (error) {
-    runs.update(record, { status: signal?.aborted || error.message === "已取消" ? "cancelled" : "failed", endedAt: Date.now(), usage: error.usage || record.usage });
+    runs.update(record, { status: "failed", endedAt: Date.now() });
     throw error;
   }
 }
@@ -707,14 +892,17 @@ module.exports = {
   normalizeTasks,
   normalizeGrowth,
   itemId,
+  findAgy,
   findClaude,
   findCodex,
   engines,
   resolveEngine,
   parseCliOutput,
+  runNeon,
   runClaude,
   runCodex,
   runOpenAI,
   apiSettings,
+  runModel,
   distill,
 };

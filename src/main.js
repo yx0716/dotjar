@@ -334,7 +334,15 @@ function registerIpc() {
       }
     });
 
-  handle("dotjar:meta", () => ({ demo: DEMO, ...session.engine(), hotkey: cfg.hotkey, captureHotkey: cfg.captureHotkey, mac: isMac, wording: cfg.wording, language: lang }));
+  handle("dotjar:meta", () => ({
+    demo: DEMO,
+    ...session.engine(),
+    hotkey: session.config.hotkey,
+    captureHotkey: session.config.captureHotkey,
+    mac: isMac,
+    wording: session.config.wording,
+    language: flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : session.config.language,
+  }));
   const updates = require("./update/manager");
   handle("dotjar:update-status", () => updates.status());
   handle("dotjar:update-check", () => updates.check());
@@ -345,9 +353,26 @@ function registerIpc() {
   handle("dotjar:calendar", (month) => session.calendar(month));
   handle("dotjar:usage", (day) => session.usage(day));
   handle("dotjar:start-distill", (days) => session.startDistill(days));
+  handle("dotjar:start-project-retro", (projectId, days) => session.startProjectRetro(projectId, days));
+  handle("dotjar:project-retro", (projectId, days) => session.projectRetro(projectId, days));
+  handle("dotjar:projects", (days) => session.projects(days));
+  handle("dotjar:project-detail", (projectId, days) => session.projectDetail(projectId, days));
+  handle("dotjar:apply-rule-patch", (projectId, patchId, opts) => session.applyRulePatch(projectId, patchId, opts));
+  handle("dotjar:undo-rule-patch", (projectId, patchId) => session.undoRulePatch(projectId, patchId));
+  handle("dotjar:skip-rule-patch", (projectId, patchId) => session.skipRulePatch(projectId, patchId));
+  handle("dotjar:save-project-retro", (projectId, payload) => session.saveProjectRetro(projectId, payload));
+  handle("dotjar:cancel-job", (id) => session.cancelJob(id));
   handle("dotjar:job-status", (id) => session.jobStatus(id));
   handle("dotjar:distilling", () => session.isDistilling());
-  handle("dotjar:set-engine", (id) => session.setEngine(id));
+  handle("dotjar:set-engine", (id, model) => session.setEngine(id, model));
+  handle("dotjar:settings", () => session.settings());
+  handle("dotjar:save-settings", (patch) => {
+    const res = session.saveSettings(patch);
+    cfg = session.config;
+    lang = flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : config.resolveLanguage(cfg, app.getLocale());
+    T = words.copy(lang, cfg.wording);
+    return res;
+  });
   handle("dotjar:rest", () => session.rest.status());
   handle("dotjar:rest-recap", () => session.rest.recap());
   handle("dotjar:rest-start", () => session.rest.start());

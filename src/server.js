@@ -27,7 +27,20 @@ const OVERLAY = path.join(__dirname, "overlay");
 // server older than its files hands out a page its own code cannot answer.
 // Files only the browser or the desktop shell runs do not count: a change
 // to those reaches the page without a restart, or never touches the server.
-const NOT_SERVER_CODE = new Set(["overlay.js", "demo-data.js", "web-bridge.js", "main.js", "preload.js"]);
+const NOT_SERVER_CODE = new Set([
+  "overlay.js",
+  "galaxy.js",
+  "projects-ui.js",
+  "settings-ui.js",
+  "updates.js",
+  "usage.js",
+  "growth.js",
+  "overview-data.js",
+  "demo-data.js",
+  "web-bridge.js",
+  "main.js",
+  "preload.js",
+]);
 
 function codeStamp() {
   let newest = 0;
@@ -53,6 +66,9 @@ const LOADED = codeStamp();
 const STATIC = {
   "/overlay.css": ["overlay.css", "text/css; charset=utf-8"],
   "/overlay.js": ["overlay.js", "text/javascript; charset=utf-8"],
+  "/galaxy.js": ["galaxy.js", "text/javascript; charset=utf-8"],
+  "/projects-ui.js": ["projects-ui.js", "text/javascript; charset=utf-8"],
+  "/settings-ui.js": ["settings-ui.js", "text/javascript; charset=utf-8"],
   "/markdown.js": ["markdown.js", "text/javascript; charset=utf-8"],
   "/words.js": ["words.js", "text/javascript; charset=utf-8"],
   "/growth.js": ["growth.js", "text/javascript; charset=utf-8"],
@@ -174,13 +190,24 @@ function createApi(session, options = {}) {
     }),
     today: (back) => session.today(back),
     startDistill: (days) => session.startDistill(days),
+    startProjectRetro: (projectId, days) => session.startProjectRetro(projectId, days),
+    projectRetro: (projectId, days) => session.projectRetro(projectId, days),
+    projects: (days) => session.projects(days),
+    projectDetail: (projectId, days) => session.projectDetail(projectId, days),
+    applyRulePatch: (projectId, patchId, opts) => session.applyRulePatch(projectId, patchId, opts),
+    undoRulePatch: (projectId, patchId) => session.undoRulePatch(projectId, patchId),
+    skipRulePatch: (projectId, patchId) => session.skipRulePatch(projectId, patchId),
+    saveProjectRetro: (projectId, payload) => session.saveProjectRetro(projectId, payload),
+    cancelJob: (id) => session.cancelJob(id),
     jobStatus: (id) => session.jobStatus(id),
     distill: (days) => session.distill(days),
     calendar: (month) => session.calendar(month),
     usage: (day) => session.usage(day),
     distilling: () => session.isDistilling(),
     pulse: () => session.pulse(),
-    setEngine: (id) => session.setEngine(id),
+    setEngine: (id, model) => session.setEngine(id, model),
+    settings: () => session.settings(),
+    saveSettings: (patch) => session.saveSettings(patch),
     keep: (id) => session.keep(id),
     skip: (id) => session.skip(id),
     reopen: (id) => session.reopen(id),

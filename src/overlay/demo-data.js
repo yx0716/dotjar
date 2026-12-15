@@ -134,6 +134,134 @@
           { title: "CI 偶发失败", project: "gateway", agent: "Cursor", asks: 1, from: "16:25", to: "16:28", ask: "把重跑 50 次的结果汇总成表", latest: "", reply: "50 次全部通过，表格放在 PR 描述里了。", state: "done", marks: [0.7] },
         ],
       },
+      demoProjects: [
+        {
+          id: "billing-ledger",
+          name: "ledger",
+          label: "billing/ledger",
+          repoRoot: "/demo/billing/ledger",
+          sessions: 5,
+          turns: 25,
+          correctionTurns: 4,
+          activeDays: 4,
+          agents: ["Claude Code", "Codex"],
+          ruleFiles: ["CLAUDE.md", "AGENTS.md"],
+          primaryRuleTarget: "CLAUDE.md",
+          turnsSinceRetro: 2,
+          knowledgeNotes: [
+            { file: "/demo/vault/分布式支付与幂等一致性.md", title: "分布式支付与幂等一致性", folder: "工程/支付", matched: true },
+            { file: "/demo/vault/数据库零停机演进.md", title: "数据库零停机演进", folder: "工程/存储", matched: false },
+          ],
+          retro: {
+            campaignTitle: "账本扣款幂等重构与零停机列迁移（跨 4 天战役）",
+            summary: "将服务端生成去重键改为调用方 Idempotency-Key 唯一约束，并以「可空列 → 双写回填 → 收紧约束」三步完成在线迁移。",
+            rulePatches: [
+              {
+                id: "patch-1",
+                targetFile: "CLAUDE.md",
+                section: "写接口幂等与并发验收规范",
+                evidence: "排查重复扣款时先后 3 轮纠偏：去重键最初放在服务端生成，且压测仅跑在单实例。",
+                content: "- 凡涉及客户端超时重试的写接口，幂等键必须由调用方生成并在存储层建立唯一约束。\n- 幂等与并发修复的验收压测必须至少在 2 个并发实例下运行，禁止仅用单实例复现脚本替代多实例竞争验收。",
+                status: "open",
+              },
+              {
+                id: "patch-2",
+                targetFile: "AGENTS.md",
+                section: "在线数据库表结构变更红线",
+                evidence: "账本迁移第 2 轮你拦下了直接加 NOT NULL 列与删旧列的脚本。",
+                content: "- 在线核心表禁止单步添加无默认值的 NOT NULL 列或直接 DROP COLUMN；统一按「加可空列 → 代码兼容双读双写 → 后台回填校验 → 收紧约束」分步提交，并先给出回滚 SQL。",
+                status: "open",
+              },
+            ],
+            synthesis: {
+              title: "分布式扣款幂等边界与零停机 Schema 演进机制",
+              topicHint: "分布式支付与幂等一致性",
+              markdown: [
+                "#### 1. 核心机制：重试意图锚点只能由调用方持有",
+                "超时重试发生在本端未知对端状态的不确定窗口内。服务端在入口分配的任何 `request_id` 只能标识「单次物理到达」，无法跨重试绑定「同一次业务扣款意图」。只有调用方在首次发起时生成的 `Idempotency-Key` 并在账本流水表落唯一索引，才能在并发重发时形成确定性互斥。",
+                "",
+                "#### 2. 边界条件与失效反例",
+                "- **意图变更 vs 网络重试**：用户修改金额后再次提交属于新业务意图，必须轮换幂等键；同键不同参应直接返回 `409 Conflict` 而非静默复用旧结果。",
+                "- **键保留窗口过期**：幂等键 TTL 必须长于网关最大退避重试窗口；过期键重放应拒绝执行。",
+                "",
+                "#### 3. 零停机迁移不变量",
+                "滚动发布期间新旧实例同时读写同一张表，任何破坏旧实例写入契约的 DDL（直接删列、紧约束）都会在流量切完前击穿线上副本。",
+              ].join("\n"),
+            },
+            delegationAudit: [
+              {
+                id: "audit-1",
+                decision: "Agent 将相同 Idempotency-Key 并发冲突时的响应策略定为直接读库返回首次结果，未区分「首笔仍在执行中」的中间态。",
+                risk: "两个实例同时收到同一键且首笔尚未提交事务时，第二个实例可能读不到结果而报错或返回空状态。",
+                question: "唯一索引冲突但首笔事务尚处于 processing 时，网关侧约定返回 409 重试还是阻塞等待结果？",
+                checked: false,
+                userNote: "",
+              },
+              {
+                id: "audit-2",
+                decision: "回填历史账本新列时采用了单批次 5000 行的同步事务更新。",
+                risk: "高峰期大事务可能拉长主从复制延迟并阻塞在线扣款行锁。",
+                question: "线上账本表的行数级下，是否需要拆为 500 行带 sleep 与延迟水位的限速批处理？",
+                checked: true,
+                userNote: "已改用 500 行游标分批并在从库延迟 > 1s 时自动暂停。",
+              },
+            ],
+          },
+        },
+        {
+          id: "web-console",
+          name: "console",
+          label: "web/console",
+          repoRoot: "/demo/web/console",
+          sessions: 4,
+          turns: 16,
+          correctionTurns: 3,
+          activeDays: 2,
+          agents: ["Claude Code"],
+          ruleFiles: ["CLAUDE.md"],
+          primaryRuleTarget: "CLAUDE.md",
+          turnsSinceRetro: 16,
+          knowledgeNotes: [
+            { file: "/demo/vault/缓存命中率与尾延迟优化.md", title: "缓存命中率与尾延迟优化", folder: "工程/性能", matched: true },
+          ],
+          retro: null,
+          pendingRetro: {
+            campaignTitle: "控制台筛选查询尾延迟治理（跨 2 天）",
+            summary: "识别出全量列表 91% 缓存命中率掩盖了重筛选慢查询（耗时加权命中率仅 11%），改为针对筛选键与复合索引联合优化。",
+            rulePatches: [
+              {
+                id: "patch-c1",
+                targetFile: "CLAUDE.md",
+                section: "性能优化前置度量契约",
+                evidence: "「加个缓存」模糊指令导致前 3 轮都在优化本就不慢的无筛选首页。",
+                content: "- 性能问题动手前必须先对齐基线延迟（P50/P99）、慢请求子集特征与目标阈值，输出方案与度量口径经确认后再改代码。",
+                status: "open",
+              },
+            ],
+            synthesis: {
+              title: "请求次数命中率与耗时加权命中率的背离机理",
+              topicHint: "缓存命中率与尾延迟优化",
+              markdown: [
+                "#### 1. 为什么 91% 命中率救不了数据库负载",
+                "高频无筛选请求原本只需 8ms，而低频多条件筛选单次扫描耗时 3.2s。按次数统计的缓存命中率被廉价请求稀释，真正占数据库 CPU 85% 的重查询每次都是缓存穿透。",
+                "",
+                "#### 2. 排查判据",
+                "评估缓存收益必须计算 **耗时加权命中率**（被拦截请求的基线耗时之和 / 总基线耗时），并核对底层慢查询索引选择性。",
+              ].join("\n"),
+            },
+            delegationAudit: [
+              {
+                id: "audit-c1",
+                decision: "Agent 为筛选缓存设置了 60 秒固定 TTL，未在权限变更时主动失效。",
+                risk: "管理员撤回成员可见范围后，60 秒内筛选列表仍可能展示旧条目。",
+                question: "控制台列表对权限变更的可见延迟容忍度是否允许 60 秒最终一致？",
+                checked: false,
+                userNote: "",
+              },
+            ],
+          },
+        },
+      ],
     },
 
     en: {
@@ -260,6 +388,134 @@
           { title: "Flaky CI", project: "gateway", agent: "Cursor", asks: 1, from: "16:25", to: "16:28", ask: "Put the 50 re-runs into a table", latest: "", reply: "All 50 passed; the table is in the PR description.", state: "done", marks: [0.7] },
         ],
       },
+      demoProjects: [
+        {
+          id: "billing-ledger",
+          name: "ledger",
+          label: "billing/ledger",
+          repoRoot: "/demo/billing/ledger",
+          sessions: 5,
+          turns: 25,
+          correctionTurns: 4,
+          activeDays: 4,
+          agents: ["Claude Code", "Codex"],
+          ruleFiles: ["CLAUDE.md", "AGENTS.md"],
+          primaryRuleTarget: "CLAUDE.md",
+          turnsSinceRetro: 2,
+          knowledgeNotes: [
+            { file: "/demo/vault/Idempotency-and-Distributed-Payments.md", title: "Idempotency and Distributed Payments", folder: "eng/payments", matched: true },
+            { file: "/demo/vault/Zero-Downtime-Schema-Migrations.md", title: "Zero-Downtime Schema Migrations", folder: "eng/storage", matched: false },
+          ],
+          retro: {
+            campaignTitle: "Ledger idempotency overhaul & zero-downtime migration (4-day arc)",
+            summary: "Replaced server-generated request IDs with client-supplied Idempotency-Key constraints and staged the schema change across nullable-add, backfill, and constraint lock-in.",
+            rulePatches: [
+              {
+                id: "patch-1",
+                targetFile: "CLAUDE.md",
+                section: "Write endpoint idempotency & concurrency checks",
+                evidence: "Three correction turns during double-charge debugging: dedupe keys started on the server and load tests only hit one instance.",
+                content: "- For any write endpoint retried by clients, idempotency keys must be caller-generated and backed by a unique storage constraint.\n- Concurrency and idempotency acceptance tests must run against at least 2 instances in parallel, never just a single-node repro script.",
+                status: "open",
+              },
+              {
+                id: "patch-2",
+                targetFile: "AGENTS.md",
+                section: "Zero-downtime database migration rules",
+                evidence: "In round 2 of the ledger migration you stopped an immediate NOT NULL + DROP COLUMN script.",
+                content: "- Never add a defaultless NOT NULL column or DROP COLUMN on live tables in one step; stage as nullable add -> dual read/write -> throttled backfill -> constraint tightening, and write the rollback SQL first.",
+                status: "open",
+              },
+            ],
+            synthesis: {
+              title: "Caller-Anchored Idempotency Boundaries and Rolling Schema Invariants",
+              topicHint: "Idempotency and Distributed Payments",
+              markdown: [
+                "#### 1. Core mechanism: only the caller holds a stable intent anchor across timeouts",
+                "Retries happen inside the uncertainty window where the caller never saw a response. Any `request_id` minted at server ingress identifies a single physical arrival, not the business intent. Only a client-generated `Idempotency-Key` enforced by a unique index binds concurrent retries to one charge.",
+                "",
+                "#### 2. Boundary cases and failure modes",
+                "- **Intent mutation vs. transport retry**: changing the amount creates a new intent and requires a new key; reusing a key with mutated payload must return `409 Conflict`.",
+                "- **Key TTL expiry**: retention must exceed the maximum gateway retry window; expired keys must fail closed.",
+                "",
+                "#### 3. Rolling schema invariant",
+                "During rolling deploys old and new binaries share the table; any DDL breaking the old binary's write contract fails replicas before cutover completes.",
+              ].join("\n"),
+            },
+            delegationAudit: [
+              {
+                id: "audit-1",
+                decision: "The agent handled duplicate Idempotency-Key hits by reading the committed row directly without modelling an in-flight `processing` state.",
+                risk: "When two instances receive the same key simultaneously before transaction 1 commits, instance 2 may miss the row or error out.",
+                question: "While the first charge transaction is still in flight, should the second worker return 409 Retry-After or await completion?",
+                checked: false,
+                userNote: "",
+              },
+              {
+                id: "audit-2",
+                decision: "Historical column backfill used synchronous 5,000-row batches.",
+                risk: "Large write transactions during peak traffic can spike replica lag and contend on hot row locks.",
+                question: "At production row counts, should backfill throttle to 500-row cursor batches gated on replica lag?",
+                checked: true,
+                userNote: "Switched to 500-row batches with automatic pause whenever replica lag exceeds 1s.",
+              },
+            ],
+          },
+        },
+        {
+          id: "web-console",
+          name: "console",
+          label: "web/console",
+          repoRoot: "/demo/web/console",
+          sessions: 4,
+          turns: 16,
+          correctionTurns: 3,
+          activeDays: 2,
+          agents: ["Claude Code"],
+          ruleFiles: ["CLAUDE.md"],
+          primaryRuleTarget: "CLAUDE.md",
+          turnsSinceRetro: 16,
+          knowledgeNotes: [
+            { file: "/demo/vault/Cache-Hit-Rates-and-Tail-Latency.md", title: "Cache Hit Rates and Tail Latency", folder: "eng/performance", matched: true },
+          ],
+          retro: null,
+          pendingRetro: {
+            campaignTitle: "Console filtered query tail-latency fix (2-day arc)",
+            summary: "Uncovered that a 91% count-based hit rate hid uncached multi-filter scans (11% cost-weighted hit rate); shifted to filter-key caching plus a composite index.",
+            rulePatches: [
+              {
+                id: "patch-c1",
+                targetFile: "CLAUDE.md",
+                section: "Performance work baseline & target contract",
+                evidence: "Saying 'add a cache' spent three rounds caching fast unfiltered requests.",
+                content: "- Before changing code for performance, state baseline latency (P50/P99), the slow query subset, and the target threshold, then wait for confirmation.",
+                status: "open",
+              },
+            ],
+            synthesis: {
+              title: "Why Count-Based Cache Hit Rate Diverges from Cost-Weighted Savings",
+              topicHint: "Cache Hit Rates and Tail Latency",
+              markdown: [
+                "#### 1. Mechanism",
+                "Unfiltered list reads took 8 ms while multi-filter scans took 3.2 s. Count-based hit rate was dominated by cheap reads while 85% of database CPU remained uncached.",
+                "",
+                "#### 2. Diagnostic rule",
+                "Measure **cost-weighted hit rate** (sum of baseline duration of cached hits / total baseline duration) alongside index selectivity.",
+              ].join("\n"),
+            },
+            delegationAudit: [
+              {
+                id: "audit-c1",
+                decision: "The agent set a fixed 60s TTL on filtered results without invalidating on ACL changes.",
+                risk: "Revoked items can remain visible in filtered views for up to 60 seconds.",
+                question: "Is 60-second eventual consistency acceptable after permission revocation on the console list?",
+                checked: false,
+                userNote: "",
+              },
+            ],
+          },
+        },
+      ],
     },
   };
 
@@ -267,18 +523,18 @@
   // Before the made-up day is gone through: its conversations, by name.
   const ROUGH = {
     zh: [
-      { title: "支付重复扣款", project: "gateway", asks: 14, from: "10:10", to: "12:20" },
-      { title: "账本加列迁移", project: "ledger", asks: 11, from: "13:40", to: "15:30" },
-      { title: "控制台查询慢", project: "console", asks: 7, from: "15:50", to: "16:55" },
-      { title: "CI 时好时坏", project: "gateway", asks: 6, from: "09:15", to: "10:00" },
-      { title: "写这周的发布说明", project: "console", asks: 3, from: "17:20", to: "17:40" },
+      { title: "支付重复扣款", project: "gateway", agent: "Claude Code", state: "done", asks: 14, from: "10:10", to: "12:20", lastAsk: "客户端生成 Idempotency-Key 后重跑 2000 次压测", lastReply: "2000 次超时重试全部幂等收敛，落库 2000 笔。" },
+      { title: "账本加列迁移", project: "ledger", agent: "Codex", state: "running", asks: 11, from: "13:40", to: "15:30", lastAsk: "按 500 行游标回填并加从库延迟保护", lastReply: "" },
+      { title: "控制台查询慢", project: "console", agent: "Claude Code", state: "waiting", asks: 7, from: "15:50", to: "16:55", lastAsk: "命中率 91%，库的耗时怎么没降", lastReply: "按耗时加权后命中率只有 11%。要不要改成只缓存带筛选的查询？" },
+      { title: "CI 时好时坏", project: "gateway", agent: "Cursor", state: "done", asks: 6, from: "09:15", to: "10:00", lastAsk: "用 CI 镜像按相同顺序重跑 50 次", lastReply: "定位到两个测试共用了同一个临时目录。" },
+      { title: "写这周的发布说明", project: "console", agent: "Claude Code", state: "done", asks: 3, from: "17:20", to: "17:40", lastAsk: "去掉内部重构那几条", lastReply: "已写入 docs/release-0.9.md。" },
     ],
     en: [
-      { title: "Charged twice", project: "gateway", asks: 14, from: "10:10", to: "12:20" },
-      { title: "Add a column to the ledger", project: "ledger", asks: 11, from: "13:40", to: "15:30" },
-      { title: "Slow console queries", project: "console", asks: 7, from: "15:50", to: "16:55" },
-      { title: "CI passes, then fails", project: "gateway", asks: 6, from: "09:15", to: "10:00" },
-      { title: "This week's release notes", project: "console", asks: 3, from: "17:20", to: "17:40" },
+      { title: "Charged twice", project: "gateway", agent: "Claude Code", state: "done", asks: 14, from: "10:10", to: "12:20", lastAsk: "Re-run the 2,000-retry load test with client Idempotency-Key", lastReply: "All 2,000 retried requests converged to 2,000 bookings." },
+      { title: "Add a column to the ledger", project: "ledger", agent: "Codex", state: "running", asks: 11, from: "13:40", to: "15:30", lastAsk: "Backfill in 500-row batches gated on replica lag", lastReply: "" },
+      { title: "Slow console queries", project: "console", agent: "Claude Code", state: "waiting", asks: 7, from: "15:50", to: "16:55", lastAsk: "91% hit rate, so why is database time flat", lastReply: "Cost-weighted hit rate is 11%. Cache only filtered queries instead?" },
+      { title: "CI passes, then fails", project: "gateway", agent: "Cursor", state: "done", asks: 6, from: "09:15", to: "10:00", lastAsk: "Re-run 50 times in the CI image in CI's order", lastReply: "Found two tests sharing the same temp directory." },
+      { title: "This week's release notes", project: "console", agent: "Claude Code", state: "done", asks: 3, from: "17:20", to: "17:40", lastAsk: "Drop the internal refactors", lastReply: "Saved six user-facing notes to docs/release-0.9.md." },
     ],
   };
   const rough = (lang) =>
@@ -293,16 +549,26 @@
     { id: "cursor", name: "Cursor", sessions: 1 },
   ];
 
-  function createBridge(host) {
+  function createBridge(host, initialLang) {
     const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
-    const wantLang = params.get("lang") || (typeof navigator !== "undefined" ? navigator.language : "zh");
-    const lang = String(wantLang).toLowerCase().startsWith("en") ? "en" : "zh";
-    const data = DATA[lang];
+    let storedLang = "";
+    try {
+      if (typeof window !== "undefined" && window.localStorage) storedLang = window.localStorage.getItem("dotjar.demo.lang") || "";
+    } catch {
+      // storage blocked
+    }
+    const wantLang = initialLang || params.get("lang") || storedLang || (typeof navigator !== "undefined" ? navigator.language : "zh");
+    let lang = String(wantLang).toLowerCase().startsWith("en") ? "en" : "zh";
     const scene = params.get("state") || "";
-    const items = data.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" }));
+    const itemsByLang = {
+      zh: DATA.zh.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
+      en: DATA.en.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
+    };
     let distilledAt = scene === "fresh" ? null : new Date(2026, 2, 18, 17, 42).getTime();
 
     function view() {
+      const data = DATA[lang];
+      const items = itemsByLang[lang];
       const kept = items.filter((i) => i.status === "kept");
       return {
         day: DAY,
@@ -317,7 +583,7 @@
         ],
         stats: { sessions: 9, turns: 41, projects: 3, agents: AGENTS },
         distilledAt,
-        model: "demo",
+        model: "gemini-4-neon-high",
         turnsSince: 0,
         candidates: distilledAt ? items.filter((i) => i.status === "open") : [],
         kept: kept.map((k) => ({ ...k, fileLabel: `${data.depositDir}/${k.title}.md` })),
@@ -343,15 +609,17 @@
     }
 
     const set = (id, status) => {
-      const item = items.find((i) => i.id === id);
-      if (item) item.status = status;
+      for (const l of ["zh", "en"]) {
+        const item = itemsByLang[l].find((i) => i.id === id);
+        if (item) item.status = status;
+      }
       return Promise.resolve(view());
     };
 
     // A rest to try out: short, and what it looks back on is made up like the
     // rest of the day. `?state=resting` opens on one just begun, `?state=rest`
     // on one in its last minute, with the look back showing.
-    const rest = { enabled: scene === "rest" || scene === "resting", everyMin: 50, forMin: 5, phase: "idle", startedAt: 0, endsAt: 0, count: 2 };
+    const rest = { enabled: scene === "rest" || scene === "resting", everyMin: 50, forMin: 5, customFor: false, phase: "idle", startedAt: 0, endsAt: 0, count: 2 };
     const beginRest = (elapsed, left) => Object.assign(rest, { phase: "resting", startedAt: Date.now() - elapsed, endsAt: Date.now() + left });
     if (scene === "rest") beginRest(252000, 48000);
     if (scene === "rested") beginRest(300000, -1000);
@@ -361,12 +629,12 @@
         enabled: rest.enabled,
         everyMin: rest.everyMin,
         forMin: rest.forMin,
-        choices: { every: [25, 50, 90], for: [3, 5, 10] },
+        choices: { every: [25, 50, 90], for: [0.5, 3, 5, 10] },
         phase: rest.phase,
         now: Date.now(),
         startedAt: rest.startedAt,
         endsAt: rest.endsAt,
-        dueAt: rest.enabled && rest.phase === "idle" ? Date.now() + 32 * 60000 : 0,
+        dueAt: rest.enabled && rest.phase === "idle" ? Date.now() + rest.everyMin * 60000 : 0,
         count: rest.count,
       });
     const endRest = (counted) => {
@@ -375,8 +643,60 @@
       return restStatus();
     };
 
-    let engine = "claude-cli";
-    const engineInfo = () => ({ engine, engineModel: "", engines: [{ id: "claude-cli", available: true }, { id: "codex-cli", available: true }, { id: "openai", available: false, model: "" }] });
+    let engine = "neon-cli";
+    let neonModel = "gemini-4-neon-high";
+    let demoSettings = {
+      engine: "auto",
+      neonModel: "gemini-4-neon-high",
+      model: "sonnet",
+      codexModel: "",
+      codexEffort: "low",
+      api: { baseUrl: "", model: "", apiKeyEnv: "OPENAI_API_KEY", hasApiKey: false },
+      depositDir: DATA[lang].depositDir,
+      noteDirs: lang === "en" ? ["~/notes/vault"] : ["~/笔记/知识库"],
+      dayStartHour: 4,
+      language: lang,
+      wording: params.get("words") || "打捞",
+      wordings: ["打捞", "落库", "攒", "带走", "存档", "落袋", "归仓"],
+    };
+    const engineInfo = () => ({
+      engine,
+      configuredEngine: demoSettings.engine,
+      neonModel,
+      engineModel: engine === "neon-cli" ? neonModel : "",
+      engines: [
+        { id: "neon-cli", available: true, model: neonModel },
+        { id: "claude-cli", available: true, model: "sonnet" },
+        { id: "codex-cli", available: true, model: "" },
+        { id: "openai", available: false, model: "" },
+      ],
+    });
+
+    const projectsByLang = {
+      zh: JSON.parse(JSON.stringify(DATA.zh.demoProjects)),
+      en: JSON.parse(JSON.stringify(DATA.en.demoProjects)),
+    };
+    const currentProjects = () => projectsByLang[lang];
+    const projectSummary = (p) => ({
+      id: p.id,
+      name: p.name,
+      label: p.label,
+      repoRoot: p.repoRoot,
+      sessions: p.sessions,
+      turns: p.turns,
+      correctionTurns: p.correctionTurns,
+      activeDays: p.activeDays,
+      agents: p.agents,
+      ruleFiles: p.ruleFiles,
+      primaryRuleTarget: p.primaryRuleTarget,
+      turnsSinceRetro: p.retro ? p.turnsSinceRetro : p.turns,
+      retro: p.retro
+        ? {
+            campaignTitle: p.retro.campaignTitle,
+            openPatches: (p.retro.rulePatches || []).filter((r) => r.status === "open").length,
+          }
+        : null,
+    });
 
     function demoOnly() {
       const err = new Error("demo");
@@ -403,22 +723,147 @@
         return new Promise((resolve) => setTimeout(() => resolve({ month, todayKey: DAY, days }), 250));
       },
       rest: restStatus,
-      restRecap: () => Promise.resolve(rest.phase === "resting" ? data.recap : null),
-      // Forty seconds rather than five minutes, so the whole of it can be seen.
-      restStart: () => (beginRest(0, 40000), restStatus()),
+      restRecap: () => Promise.resolve(rest.phase === "resting" ? DATA[lang].recap : null),
+      // Forty seconds by default so the whole break can be seen, or the user's slider choice when adjusted.
+      restStart: () => (beginRest(0, rest.customFor ? Math.round((Number(rest.forMin) || 0.5) * 60000) : 40000), restStatus()),
       restSkip: () => endRest(false),
       restSnooze: () => endRest(false),
       restDone: () => endRest(true),
-      setRest: (patch) => (Object.assign(rest, patch || {}), restStatus()),
-      setEngine: (id) => {
-        engine = id;
+      setRest: (patch) => {
+        if (patch && patch.forMin != null) rest.customFor = true;
+        Object.assign(rest, patch || {});
+        return restStatus();
+      },
+      setEngine: (id, model) => {
+        engine = id === "auto" ? "neon-cli" : id === "neon" ? "neon-cli" : id;
+        if (engine === "neon-cli" && model) {
+          neonModel = model;
+          demoSettings.neonModel = model;
+        }
         return Promise.resolve(engineInfo());
       },
+      settings: () => Promise.resolve({ ...demoSettings, language: lang, ...engineInfo() }),
+      saveSettings: (patch = {}) => {
+        if (patch.language) {
+          const nextL = patch.language === "auto" ? (typeof navigator !== "undefined" && String(navigator.language).toLowerCase().startsWith("en") ? "en" : "zh") : patch.language;
+          if (nextL === "zh" || nextL === "en") {
+            lang = nextL;
+            try {
+              if (typeof window !== "undefined" && window.localStorage) window.localStorage.setItem("dotjar.demo.lang", lang);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (patch.neonModel) neonModel = patch.neonModel;
+        demoSettings = {
+          ...demoSettings,
+          ...patch,
+          neonModel,
+          depositDir: patch.depositDir || DATA[lang].depositDir,
+          api: { ...demoSettings.api, ...(patch.api || {}), hasApiKey: Boolean(patch.api?.apiKey) || (demoSettings.api.hasApiKey && !patch.api?.clearApiKey) },
+        };
+        if (patch.engine) engine = patch.engine === "auto" ? "neon-cli" : patch.engine;
+        const merged = { ...demoSettings, ...engineInfo() };
+        return Promise.resolve({ settings: merged, meta: { ...engineInfo(), wording: demoSettings.wording, language: lang } });
+      },
+      projects: () => Promise.resolve({ projects: currentProjects().map(projectSummary) }),
+      projectDetail: (id) => {
+        const list = currentProjects();
+        const p = list.find((x) => x.id === id) || list[0];
+        return Promise.resolve(p ? JSON.parse(JSON.stringify(p)) : null);
+      },
+      projectRetro: (id) =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            for (const l of ["zh", "en"]) {
+              const p = projectsByLang[l].find((x) => x.id === id);
+              if (p && !p.retro && p.pendingRetro) p.retro = JSON.parse(JSON.stringify(p.pendingRetro));
+              if (p) p.turnsSinceRetro = 0;
+            }
+            const cur = currentProjects().find((x) => x.id === id);
+            resolve({ detail: cur ? JSON.parse(JSON.stringify(cur)) : null });
+          }, 1200)
+        ),
+      applyRulePatch: (projectId, patchId, edit = {}) => {
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) {
+            patch.targetFile = edit.targetFile || patch.targetFile;
+            if (l === lang && edit.content != null) patch.content = edit.content;
+            patch.status = "applied";
+            patch.backupId = "demo-backup";
+            patch.targetPath = `${p.repoRoot}/${patch.targetFile}`;
+          }
+        }
+        const cur = currentProjects().find((x) => x.id === projectId);
+        const curPatch = cur?.retro?.rulePatches?.find((r) => r.id === patchId);
+        return Promise.resolve({ targetLabel: `${cur?.label}/${curPatch?.targetFile || "CLAUDE.md"}`, detail: JSON.parse(JSON.stringify(cur)) });
+      },
+      undoRulePatch: (projectId, patchId) => {
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) {
+            patch.status = "open";
+            delete patch.backupId;
+          }
+        }
+        const cur = currentProjects().find((x) => x.id === projectId);
+        return Promise.resolve({ detail: JSON.parse(JSON.stringify(cur)) });
+      },
+      skipRulePatch: (projectId, patchId) => {
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) patch.status = patch.status === "skipped" ? "open" : "skipped";
+        }
+        const cur = currentProjects().find((x) => x.id === projectId);
+        return Promise.resolve({ detail: JSON.parse(JSON.stringify(cur)) });
+      },
+      saveProjectRetro: (projectId, payload = {}) => {
+        const p = currentProjects().find((x) => x.id === projectId);
+        if (p?.retro) {
+          if (payload.title) p.retro.synthesis.title = payload.title;
+          if (payload.markdown) p.retro.synthesis.markdown = payload.markdown;
+          if (Array.isArray(payload.delegationAudit)) {
+            for (const item of payload.delegationAudit) {
+              const hit = p.retro.delegationAudit.find((a) => a.id === item.id);
+              if (hit) Object.assign(hit, { checked: Boolean(item.checked), userNote: item.userNote || "" });
+            }
+          }
+          if (payload.archive) {
+            const label = payload.mode === "append-note" && payload.targetNoteFile ? payload.targetNoteFile : `${DATA[lang].depositDir}/retro-${p.name}.md`;
+            p.retro.savedFile = label;
+            p.retro.savedFileLabel = label;
+          }
+        }
+        return Promise.resolve({ savedFileLabel: p?.retro?.savedFileLabel || "", detail: JSON.parse(JSON.stringify(p)) });
+      },
+      cancelJob: () => Promise.resolve({ cancelled: true }),
+      usage: () =>
+        Promise.resolve({
+          total: 1,
+          unreadable: 0,
+          records: [
+            {
+              startedAt: Date.now() - 3600000,
+              endedAt: Date.now() - 3578000,
+              status: "succeeded",
+              engine: "neon-cli",
+              model: neonModel,
+              found: 4,
+              usageComplete: true,
+              usage: { input: 14200, output: 1850, cached: 6400, reasoning: 420, total: 16050, estimatedUsd: null },
+            },
+          ],
+        }),
       distill: (days) =>
         new Promise((resolve) =>
           setTimeout(() => {
             distilledAt = Date.now();
-            resolve({ view: view(), found: items.filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
+            resolve({ view: view(), found: itemsByLang[lang].filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
           }, 2600)
         ),
       keep: (id) => set(id, "kept"),
