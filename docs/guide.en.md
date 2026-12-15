@@ -16,21 +16,25 @@ It follows the system's appearance. Dark is midnight. Light is a slate-blue grou
 
 ![Light](en/veil-dusk.png)
 
-## Three views, one job each
+## Four views across the daily and project loops
 
-- **Today**: what you see first. In wide windows, the day is a galaxy spanning the window, from morning on the left to evening on the right; in narrow windows it runs down the page, morning at the top. Each question you asked is one small star in it, at the time you asked: the river is wide and bright where you were asking a lot, narrower and fainter in the quiet hours. Dust drifts along in the direction of time; the stars that stand for questions stay put (with “reduce motion” on in the system, the whole river holds still). Each thing you worked on sits at the time you started on it, with the stars it yielded beside it. Each star is one thing worth keeping, coloured by kind: solid and glowing once kept, an outline while it waits for you, a faint small one if you passed it over. The stars of one thing are joined into a small constellation. Hover a star for its kind and title; click it to open it (the card if it is waiting, its page in the Jar if it is kept). Beside each thing are its hours, the call you made, the call an agent made for you that you may not have noticed, and a Check line: a conclusion the agent gave without really verifying it, worth checking yourself.
+- **Today** (`1`): what you see first. In wide windows, the day is a galaxy spanning the window, from morning on the left to evening on the right; in narrow windows it runs down the page, morning at the top. Each question you asked is one small star in it, at the time you asked: the river is wide and bright where you were asking a lot, narrower and fainter in the quiet hours. Dust drifts along in the direction of time; the stars that stand for questions stay put (with “reduce motion” on in the system, the whole river holds still). Each task sits at the time you started on it, showing its hours (with a live indicator dot when an agent is running or waiting on you), title and star count. Click any task to open its detail modal: before a model pass it shows the agent, live thread status and latest prompt/reply; after a pass it shows your call, the agent's work, a Check line for unverified conclusions, and all linked stars. Hover or focus a star on the river and press `↵` to open its card or Jar entry.
 
   Under the title are three kinds of feedback on the day itself. **Done well** is one specific thing you did, a fact and not a compliment, left out when there is none. **Put to use** means the model found a match between today's actions and an earlier keeper; click the text to open that note. **Next time** is one small thing to try, aimed at wherever today cost you the most rounds. Check a row to mark it as read: it dissolves into a small burst of starlight and tucks away. This acknowledges reading, not agreement with the model. Expand the tucked-away rows to read them again or uncheck them. Read state stays in this browser by date and content across reloads; new feedback still appears. With reduced motion enabled, rows tuck away without animation. The jar at the top right says how many stars it holds by now.
 
-  Before the day has been gone through the river holds only your questions, under a line from the *Book of Songs* (the sky has its river of stars; look into it, and it too gives light); each conversation is one thing under its own name (Claude Code and Codex both keep one), with its project and how many times you asked. Conversations without a name are grouped by project.
-- **Caught**: the candidates, one card at a time. Each is one complete thought with a draft you can save as a note as is, and each points at a moment of today; advice that would fit any day (“be specific”) is left out, and so are facts you looked up, command flags and API details. Four kinds:
+  Before the day has been gone through the river holds only your questions, under a line from the *Book of Songs* (the sky has its river of stars; look into it, and it too gives light); each conversation is one thing under its own name (Claude Code, Codex and Antigravity all keep one), with its project and how many times you asked. Conversations without a name are grouped by project.
+- **Projects** (`2`): folds git worktrees back into their canonical repository across a 3 / 7 / 14 / 30-day window, prioritizes correction and rework turns, and pairs them with read-only `git log --stat`, bugfix diffs, and existing `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` files to produce three durable outputs:
+  1. **In-repo rule patches**: edit target file and rule text in place and write straight back to `<repo>/AGENTS.md` or `CLAUDE.md` (with automatic backups under `<dataDir>/backups/` and one-click undo) so future agent sessions inherit the lesson immediately.
+  2. **First-principles project synthesis**: distills multi-day debugging arcs and commits into core mechanisms, trade-offs and boundary conditions—editable in place, archivable as a standalone project doc, or **appended directly into a matching topic note in your knowledge base** (Obsidian / `noteDirs`).
+  3. **Delegation audit**: highlights implicit trade-offs and unverified assumptions the agent made on your behalf, with checkboxes and verification notes archived alongside the synthesis.
+- **Caught** (`3`): the daily candidates, one card at a time. Each is one complete thought with a draft you can save as a note as is, and each points at a moment of today; advice that would fit any day (“be specific”) is left out, and so are facts you looked up, command flags and API details. Four kinds:
   - **Craft**: how to work with the agent. The draft quotes what you said and the back-and-forth it caused, gives wording you can copy and use next time, and says what the agent was missing; if it is something you would have to say every time, it also gives a line or two for `CLAUDE.md` / `AGENTS.md`. Things you did well are caught too, as something to keep doing. Two a day at most.
   - **Strategy**: a way of going at a kind of problem. When to use it, the steps (and what to look at in each), how today's run went, when it fails. Ways of checking belong here.
   - **Lesson**: a judgement the work earned. What happened, what is going on underneath (drawn as an arrow chain or a small table where it can be), what to check first next time, where it stops holding.
   - **Blind spot**: a case that is easy to leave out. What was missed, why it is easy to miss, the one question to ask before starting next time. Ones you actually ran into are caught; one that nobody raised but the material says should have been considered may be caught too, marked as not verified yet.
 
   `Esc` goes back to Today.
-- **Kept**: what has been kept today. Besides what you kept (stars), it lists what agents wrote into your notes, rule files, memory and skills (small rings). That part is read straight from the records, with no model involved. Clicking an entry opens it in the Jar, scrolled to and unfolded.
+- **Kept** (`4`): what has been kept today. Besides what you kept (stars), it lists what agents wrote into your notes, rule files, memory and skills (small rings). That part is read straight from the records, with no model involved. Clicking an entry opens it in the Jar, scrolled to and unfolded.
 
 Click the date at the top left for a calendar. Days with records are shaded and say how many things were found, how many are still open, or that they haven't been gone through. Click a date to look at that day; tick the circle at a day's top right to go through several days in one go, oldest first, one model call per day.
 
@@ -40,7 +44,7 @@ A candidate you haven't decided on doesn't vanish when the day ends. Anything le
 
 ## Breaks
 
-The moon at the top right opens timed breaks: every 25 / 50 / 90 minutes, for 3 / 5 / 10 minutes. Off by default.
+The moon at the top right opens timed breaks: continuous sliders from 1 to 240 minutes between breaks and 30 seconds to 60 minutes per break, plus quick-pick presets (25 / 50 / 90 min and 30 sec / 3 / 5 / 10 min). Off by default.
 
 ![A break](en/rest.png)
 
@@ -64,19 +68,19 @@ The server starts in the background, the page opens in your browser, and you can
 npx github:yx0716/dotjar stop
 ```
 
-To have a plain `dotjar` command from then on, install it globally:
+To have a plain `dotjar` command with signed in-app updates (macOS), install the managed copy and add `~/.local/bin` to `PATH`:
 
 ```bash
-npm install -g github:yx0716/dotjar
+npx --yes github:yx0716/dotjar#v0.4.3 install-managed
 ```
 
-To never run a command again (macOS), install it globally as above, then:
+To start automatically at login (macOS), install the managed copy above, then run:
 
 ```bash
 dotjar service install
 ```
 
-Do this once and it starts at login from then on, so all you do is open the bookmark. Undo it with `dotjar service uninstall`. (It can be set up through `npx` too, but then it points into npx's cache and stops working when the cache is cleared.)
+Do this once and it starts at login from then on, so all you do is open the bookmark. Undo it with `dotjar service uninstall`. (Avoid `npm install -g`; managed installs enable signed verification and automatic rollback.)
 
 To remove it, run `dotjar uninstall`. It lists the program files, command entry and login item it would remove and asks before doing anything; your records and notes stay. Add `--purge` to move the data folder to the Trash as well. Details are in [installation and updates](updates.md#卸载) (Chinese).
 
@@ -94,7 +98,7 @@ On a day with no conversations yet, the page offers the same made-up day.
 
 | Key | What it does |
 |---|---|
-| `1` `2` `3` | Switch to Today, Caught, Kept |
+| `1` `2` `3` `4` | Switch to Today, Projects, Caught, Kept |
 | `←` `→` | Browse the candidates. A sideways swipe on the trackpad, the arrows beside the card and the small stars at its top right do the same; look through them all first, decide later |
 | `↵` | Keep: write the draft to a Markdown note; the star flies into the jar |
 | `⌫` | Skip: it won't be offered again |
@@ -105,7 +109,7 @@ On a day with no conversations yet, the page offers the same made-up day.
 | `Esc` | From the cards or the list, back to Today; during a break, skip it |
 | `Y` | Switch between today and yesterday. For earlier days, click the date at the top left and pick from the calendar |
 | `E` | Switch who goes through the day: your local Claude, your local Codex, or your endpoint |
-| `⌘V` | Add the clipboard's text to today's material |
+| `⌘V` / `Ctrl+V` | Add the clipboard's text to today's material (normal paste inside inputs/editors) |
 
 ### Or lay it over the desktop as frosted glass (optional)
 
@@ -145,6 +149,7 @@ dotjar library
    |---|---|
    | Claude Code | `~/.claude/projects` |
    | Codex | `~/.codex/sessions` |
+   | Antigravity | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` |
    | Cursor | `~/.cursor/projects/*/agent-transcripts` |
    | OpenClaw | `~/.openclaw/agents/*/sessions` |
    | Gemini CLI, Qwen Code | `~/.gemini/tmp/*/chats`, `~/.qwen/tmp/*/chats` |
@@ -159,7 +164,7 @@ Three choices, and nothing to set up: `claude` is used if it is installed, `code
 
 - **Your local Claude**: runs the `claude` command with no tools and no saved session.
 - **Your local Codex**: runs `codex exec`, read-only, no web search, no saved session.
-- **Any OpenAI-compatible endpoint**: a company gateway, DeepSeek, a local Ollama. Use this where neither command can be installed. Edit `~/.dotjar/config.json`:
+- **Any OpenAI-compatible endpoint**: a company gateway, DeepSeek, a local Ollama. Click **Settings** in the top bar to configure base URL, model ID and API key visually (stored locally with `0600` permissions and never returned in plaintext), or edit `~/.dotjar/config.json`:
 
 ```json
 {
@@ -172,7 +177,7 @@ Three choices, and nothing to set up: `claude` is used if it is installed, `code
 }
 ```
 
-The key can live in the environment variable named by `apiKeyEnv`, or directly in `api.apiKey`. The material is sent only to the one you pick. Going through a day is one model call.
+The key can live in the environment variable named by `apiKeyEnv`, or be saved via Settings / `api.apiKey`. Before any digest is sent to a model, `src/core/redact.js` automatically scrubs private keys, API tokens, Bearer headers, URL passwords and `.env` secrets. Any running catch or project retrospective can be cancelled at any time.
 
 ## Other settings
 
@@ -200,14 +205,10 @@ The installed version also works without the interface, which is handy for check
 
 ```bash
 dotjar scan
-```
-
-```bash
 dotjar prompt
-```
-
-```bash
 dotjar distill
+dotjar projects [--days 14]
+dotjar retro [project] [--days 14] [--save] [--apply-rules]
 ```
 
 Command-line output is in Chinese for now.
@@ -217,7 +218,9 @@ Command-line output is in Chinese for now.
 All under `~/.dotjar/` (change it with the `DOTJAR_HOME` environment variable):
 
 - `days/2026-10-13.json`: one ledger per day, with the candidates, your decisions, the day's feedback, and what agents wrote that day
-- `deposits/`: the Markdown you kept
+- `projects/<id>.json`: per-project multi-day retrospectives, rule patch states and delegation audit notes
+- `backups/`: atomic file backups taken before writing rules into `<repo>/AGENTS.md` or `CLAUDE.md`
+- `deposits/`: the Markdown notes and standalone project syntheses you kept
 - `library.html`: the Jar
 - `trash/`: where a note goes when you undo a keep in the browser version (the veil uses the system Trash)
 - `rest.json`: how many breaks today, and when the last one ended
@@ -232,7 +235,7 @@ All under `~/.dotjar/` (change it with the `DOTJAR_HOME` environment variable):
 - “Done well” and “Put to use” are written by the model. “Put to use” only accepts the title of something you really kept; anything else is dropped. “Done well” has no such check; if it reads wrong, disregard it.
 - Candidates of the three earlier kinds (Lesson / Rule / Routine) and notes already kept show as before, in the colour of the nearest new kind; passes from now on produce the four kinds only. The desktop pet needs an update to know the new kinds' colours; until then it shows them all in blue.
 - “Agent still running” during a break goes by whether the transcript says the turn has ended, which Claude Code and Codex record. Other agents do not, so for them it goes by whether there is a closing message, and a line said along the way can be taken for the end.
-- In a browser a break cannot cover the whole screen the way a native app does. When the page is in the background and may not send notifications, all it can do is bring the page to the front (in a new tab, which tries to close itself afterwards). For a break that covers the screen, use the frosted-glass veil. The veil's breaks follow the browser version's code and have not yet been run in Electron.
+- Outside macOS, breaks do not open a native full-screen window: when the page is in the background without notification permission, it brings the browser page to the front (in a new tab that tries to close itself afterwards). On macOS, native full-screen break reminders work out of the box.
 - Time away from the keyboard can only be read on macOS. Elsewhere breaks go by the clock and by whether an agent was asked anything.
 - Claude Code, Codex and OpenClaw were checked against real records. Cursor was checked against older records for format. Gemini CLI, Qwen Code, opencode and CodeBuddy had no data on the development machine and are covered only by tests written to their file formats.
 - Cursor records carry no time per message, so a conversation that began before today contributes only its last few turns.
@@ -255,16 +258,19 @@ npm run shot
 
 `npm run shot` renders a screenshot of the demo day to `shots/veil.png` without ever showing a window. Add `-- --lang=en`, `-- --theme=dark`, `-- --view=open` or `-- --demo-state=rest` for other states. The demo also opens without Electron: open `src/overlay/overlay.html` in a browser, with `?state=rest`, `?state=fresh`, `?view=open` or `?lang=en` after the address. The code:
 
-- `src/core/sources.js` reads the day's records (Claude Code, Codex, text you added)
-- `src/core/agents.js` reads the other local agents
+- `src/core/sources.js` reads transcripts (Claude Code, Codex, manual captures) and resolves canonical Git worktree roots
+- `src/core/agents.js` reads the other local agents (Antigravity, Cursor, OpenClaw, Gemini CLI, Qwen Code, opencode, etc.)
+- `src/core/redact.js` scrubs private keys, API tokens, Bearer headers, URL credentials and `.env` secrets before model calls
+- `src/core/git-evidence.js` read-only Git commit stats, bugfix diff extraction and repository rule reader
+- `src/core/projects.js` multi-day project folding, correction-turn retention, retro prompt, atomic rule patching/undo and knowledge-base note merging
 - `src/core/durable.js` decides whether a file is something kept for the long run, and what kind
-- `src/core/day.js` gathers what agents wrote and condenses the material for the model
-- `src/core/distill.js` the prompt and the three engines
+- `src/core/day.js` gathers what agents wrote and condenses daily material for the model
+- `src/core/distill.js` daily prompt and shared streaming model runners (Claude CLI / Codex CLI / OpenAI-compatible HTTP)
 - `src/core/rest.js` the timing of breaks, and the look back over a stretch of time
 - `src/core/ledger.js` the daily ledger and saving notes
-- `src/core/library.js` the Jar page
-- `src/core/session.js` everything the interface can ask for, whoever is hosting it
-- `src/overlay/` the interface (plain HTML, CSS and JS)
+- `src/core/library.js` the self-contained Jar page
+- `src/core/session.js` everything the interface can ask for (including cancellation and settings), whoever is hosting it
+- `src/overlay/` the interface (plain HTML, CSS and JS, including `galaxy.js`, `projects-ui.js` and `settings-ui.js`)
 - `src/main.js` the desktop shell: the veil window, Dock, menu bar and shortcuts, connecting the interface to a session over IPC
 - `src/server.js` the local web server, connecting the same interface to a session over HTTP
 
