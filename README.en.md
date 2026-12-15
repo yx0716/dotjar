@@ -23,12 +23,12 @@ Needs Node 20 or newer, zero runtime npm dependencies, and no account. Opens in 
 npx github:yx0716/dotjar demo
 ```
 
-Or run a multi-day project retrospective straight from your terminal:
+Or run a multi-day project retrospective straight from your terminal (or simply `dotjar projects` / `dotjar retro` after a managed install):
 
 ```bash
-dotjar projects
-dotjar retro
-dotjar retro dotjar --days 14 --save --apply-rules
+npx github:yx0716/dotjar projects
+npx github:yx0716/dotjar retro
+npx github:yx0716/dotjar retro dotjar --days 14 --save --apply-rules
 ```
 
 ## Dual-loop capabilities
@@ -41,13 +41,15 @@ Press `2` for **Projects** (or click **Review by project** on Today) and pick a 
 - **First-principles project synthesis**: distills multi-day debugging arcs and Git commits into core mechanisms, trade-offs and boundary invariants—editable in place, archivable as a standalone project document, or **appended directly into a matching topic note in your existing knowledge base** (Obsidian / `noteDirs`).
 - **Delegation audit (anti-cognitive-offloading checks)**: surfaces implicit trade-offs and unverified assumptions the agent made on your behalf, with checkboxes and verification notes archived alongside your synthesis.
 
-### 2. Today's galaxy & daily catch
+![Project retrospective workbench](docs/en/projects.png)
+
+### 2. Today's timeline & daily takeaways
 
 - **Craft**: quotes the prompt that left an agent guessing and gives ready-to-use wording for next time.
 - **What the work taught**: strategies, lessons and blind spots that carry across projects, reviewed one card at a time and kept as plain Markdown.
 - **How you are getting on**: one specific thing done well and actions matching earlier keepers.
 
-Even before running a model pass, clicking any conversation on Today's galaxy shows its agent, live thread status, and latest prompt/reply; after a pass, it shows your call, the agent's work, uncertainties and linked stars.
+Even before running a model pass, clicking any conversation on Today's timeline shows its agent, live thread status, and latest prompt/reply; after a pass, it shows your call, the agent's work, uncertainties and linked takeaways.
 
 ![A card](docs/en/card.png)
 
@@ -66,11 +68,12 @@ Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM
 ## Background streaming & usage ledger
 
 - **Background streaming**: daily catches and project retrospectives run in the background with live stage indicators, survive page reloads without resubmitting, and can be cancelled mid-flight. See [progressive catches](docs/progressive-catches.md) (Chinese).
-- **Run usage**: click the footer usage summary to inspect per-run duration, model and estimated cost / token counts. See [usage accounting](docs/usage.md) (Chinese).
+- **Run usage**: click the footer usage summary to inspect per-run duration, model and Neon / Codex / API token breakdowns or estimated Claude cost. See [usage accounting](docs/usage.md) (Chinese).
 
 ## Installation & updates
 
-On macOS with Node 20+, managed installation provides signed updates, graceful restarts and automatic rollback:
+- **Latest features on `main` (Project Retrospective workbench, Neon default engine, bilingual toggle & visual overhaul)**: run `npx github:yx0716/dotjar` (or `npx github:yx0716/dotjar demo`) directly.
+- **macOS signed managed installation** (signed updates, graceful restarts and automatic rollback; currently tracks the latest tagged release `v0.4.3`, with `main` features shipping in the next tagged release):
 
 ```bash
 # Use dotjar service uninstall for a login service, otherwise dotjar stop
