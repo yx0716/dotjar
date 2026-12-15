@@ -664,7 +664,7 @@ function fail(message, code) {
   return err;
 }
 
-async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, language, signal, run, onProgress }) {
+async function runModel({ config, cwd, dayKey, prompt, signal, run, onText }) {
   require("./instance").assertModel();
   const engine = resolveEngine(config);
   let api = null, codexPath = null, claudePath = null;
@@ -682,14 +682,7 @@ async function distill({ config, cwd, dayKey, digest, settled, kept, pending, sk
       throw fail("这台机器上没找到 claude 或 codex 命令。装上其中一个；或者打开页面右上角「设置」填一个 OpenAI 兼容的接口。", "NO_CLI");
     }
   }
-  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
   const record = runs.start(dayKey, engine, engine === "openai" ? config.api?.model : engine === "codex-cli" ? config.codexModel : config.model);
-  let previous = "";
-  const onText = onProgress ? (text) => {
-    const items = normalizeItems({ items: require("./partial-items").partialItems(text) });
-    const key = JSON.stringify(items);
-    if (key !== previous) { previous = key; onProgress(items); }
-  } : undefined;
   const onUsage = (measured) => runs.update(record, { usage: measured, usageComplete: false });
   let res;
   try {
@@ -704,12 +697,29 @@ async function distill({ config, cwd, dayKey, digest, settled, kept, pending, sk
     // Persist accounting before interpreting the model's answer: invalid JSON
     // can still cost tokens. Never retain the prompt, reply or raw CLI logs.
     runs.update(record, { usage: res.usage || record.usage || usage.normalize(engine, null, res.costUsd), usageComplete: true, model: res.model || record.model });
+    return { res, record, engine };
+  } catch (error) {
+    runs.update(record, { status: signal?.aborted || error.message === "已取消" ? "cancelled" : "failed", endedAt: Date.now(), usage: error.usage || record.usage });
+    throw error;
+  }
+}
+
+async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, language, signal, run, onProgress }) {
+  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
+  let previous = "";
+  const onText = onProgress ? (text) => {
+    const items = normalizeItems({ items: require("./partial-items").partialItems(text) });
+    const key = JSON.stringify(items);
+    if (key !== previous) { previous = key; onProgress(items); }
+  } : undefined;
+  const { res, record } = await runModel({ config, cwd, dayKey, prompt, signal, run, onText });
+  try {
     const parsed = extractJson(res.text);
     const items = normalizeItems(parsed);
     runs.update(record, { status: "succeeded", endedAt: Date.now(), found: items.length });
     return { items, tasks: normalizeTasks(parsed), growth: normalizeGrowth(parsed, kept), costUsd: res.costUsd, durationMs: res.durationMs, model: res.model || config.model, runRecord: record };
   } catch (error) {
-    runs.update(record, { status: signal?.aborted || error.message === "已取消" ? "cancelled" : "failed", endedAt: Date.now(), usage: error.usage || record.usage });
+    runs.update(record, { status: "failed", endedAt: Date.now() });
     throw error;
   }
 }
@@ -731,5 +741,6 @@ module.exports = {
   runCodex,
   runOpenAI,
   apiSettings,
+  runModel,
   distill,
 };

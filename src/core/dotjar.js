@@ -63,9 +63,24 @@ async function scan(cfg = config.load(), now = new Date(), options = {}) {
   const classifier = createClassifier({ home: config.HOME, noteDirs: cfg.noteDirs.map(config.expandHome) });
   const settled = settledFrom(touched, classifier, { since: win.start });
   const day = ledger.saveDay(ledger.snapshotSettled(ledger.loadDay(win.key), settled));
-  // While looking at today: is anything from yesterday still undecided?
-  const before = daysBack ? null : ledger.loadDay(yesterday.key);
-  const earlier = before && (before.items.length || before.tasks.length) ? { day: yesterday.key, open: before.items.filter((i) => i.status === "open").length } : null;
+  // While looking at today: is anything from yesterday (or the last active day this week) reachable?
+  let earlier = null;
+  if (!daysBack) {
+    const before = ledger.loadDay(yesterday.key);
+    if (before && (before.items.length || before.tasks.length)) {
+      earlier = { day: yesterday.key, open: before.items.filter((i) => i.status === "open").length };
+    } else if (!sessions.length) {
+      for (let back = 1; back <= LOOK_BACK_DAYS; back++) {
+        const key = ledger.keyDaysBefore(today.key, back);
+        const past = ledger.loadDay(key);
+        const hasPast = past.items.length || past.tasks.length || (await gather(windowForKey(key, cfg.dayStartHour))).sessions.length > 0;
+        if (hasPast) {
+          earlier = { day: key, open: past.items.filter((i) => i.status === "open").length };
+          break;
+        }
+      }
+    }
+  }
   return { window: win, sessions, settled, day, daysBack, earlier, todayKey: today.key };
 }
 
@@ -163,31 +178,64 @@ function clock(ts) {
 // the agent or the person gave it, placed at the hours it ran. Conversations
 // without a name are grouped by the project they ran in.
 function roughTasks(sessions) {
+  const { AGENT_NAME } = require("./agents");
+  const { gist, asksBack } = require("./rest");
+  const STALLED_MS = 15 * 60 * 1000;
+  const nowTs = Date.now();
   const groups = new Map();
   for (const s of sessions) {
     const asks = s.turns.filter((t) => t.user || t.note);
     if (!asks.length) continue;
     const project = s.project.split("/").pop() || s.project;
     const key = s.title ? `title:${s.title}` : `project:${s.project}`;
-    const g = groups.get(key) || { title: s.title || project, project: s.title ? project : "", asks: 0, from: Infinity, to: 0 };
+    const g = groups.get(key) || {
+      title: s.title || project,
+      project: s.title ? project : "",
+      fullProject: s.project || "",
+      agents: new Set(),
+      asks: 0,
+      from: Infinity,
+      to: 0,
+      lastTurn: null,
+      lastAsk: "",
+    };
+    g.agents.add(AGENT_NAME[s.agent] || s.agent);
     g.asks += asks.length;
     g.from = Math.min(g.from, ...asks.map((t) => t.ts));
     g.to = Math.max(g.to, ...s.turns.map((t) => t.endTs || t.ts));
+    const latestAsk = asks[asks.length - 1];
+    const latestTurn = s.turns[s.turns.length - 1];
+    if (!g.lastTurn || (latestTurn.activeTs || latestTurn.endTs || latestTurn.ts) >= (g.lastTurn.activeTs || g.lastTurn.endTs || g.lastTurn.ts)) {
+      g.lastTurn = latestTurn;
+      g.lastAsk = String((latestAsk && (latestAsk.user || latestAsk.note)) || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    }
     groups.set(key, g);
   }
-  const top = [...groups.values()].sort((a, b) => b.asks - a.asks).slice(0, 6);
+  const top = [...groups.values()].sort((a, b) => b.asks - a.asks).slice(0, 18);
   const most = top.length ? top[0].asks : 1;
-  return top.map((g) => ({
-    title: g.title,
-    project: g.project,
-    effort: Math.max(1, Math.round((g.asks / most) * 5)),
-    asks: g.asks,
-    human: "",
-    ai: "",
-    share: "",
-    from: clock(g.from),
-    to: clock(g.to),
-  }));
+  return top.map((g) => {
+    const last = g.lastTurn;
+    const reply = (last && last.reply) || "";
+    const open = !reply || (last && last.open === true);
+    const stalled = Boolean(last && last.open === true && last.activeTs > 0 && nowTs - last.activeTs > STALLED_MS);
+    const state = open && !stalled ? "running" : stalled || asksBack(reply) ? "waiting" : "done";
+    return {
+      title: g.title,
+      project: g.project,
+      fullProject: g.fullProject,
+      agent: [...g.agents].join(" · "),
+      state,
+      lastAsk: g.lastAsk,
+      lastReply: gist(reply, 120),
+      effort: Math.max(1, Math.round((g.asks / most) * 5)),
+      asks: g.asks,
+      human: "",
+      ai: "",
+      share: "",
+      from: clock(g.from),
+      to: clock(g.to),
+    };
+  });
 }
 
 // Character pairs of a text, for telling which task an item is about.

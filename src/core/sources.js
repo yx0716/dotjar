@@ -612,10 +612,12 @@ function finalize(session, home) {
     if (!session.repoRoot && session.cwd) session.repoRoot = projectRoot(session.cwd);
     return finalizeTimes(session);
   }
-  // A worktree, or the folder that holds them, belongs to the repository.
-  const folded = session.cwd.replace(/[\\/](?:\.claude[\\/])?worktrees(?:[\\/].*)?$/, "");
-  const root = projectRoot(session.cwd ? resolveGitWorktreeRoot(folded || session.cwd) : "");
-  session.repoRoot = root || folded;
+  // Prefer real .git / gitdir worktree resolution on disk first; fall back to
+  // path-pattern folding when transcripts reference paths no longer on disk.
+  const resolved = session.cwd ? projectRoot(session.cwd) : "";
+  const hasRealMarker = resolved && (fs.existsSync(path.join(resolved, ".git")) || fs.existsSync(path.join(resolved, ".obsidian")));
+  const folded = hasRealMarker ? resolved : session.cwd.replace(/[\\/](?:\.claude[\\/])?worktrees(?:[\\/].*)?$/, "");
+  session.repoRoot = hasRealMarker ? resolved : projectRoot(folded);
   session.project = projectLabel(session.repoRoot, home);
   return finalizeTimes(session);
 }

@@ -11,14 +11,16 @@ const config = require("./config");
 const ledger = require("./ledger");
 const library = require("./library");
 const dotjar = require("./dotjar");
+const projects = require("./projects");
 const { engines, resolveEngine } = require("./distill");
 const { dayWindow } = require("./sources");
 const { createRest } = require("./rest");
+const words = require("../overlay/words");
 
 function createSession(options = {}) {
   let cfg = config.load();
   // "zh" or "en": what kept notes and the library page are written in.
-  const language = options.language || config.resolveLanguage(cfg);
+  let language = options.language || config.resolveLanguage(cfg);
   let lastScan = null; // the most recent scan, reused to answer keep / skip without rescanning
   let distilling = null;
   const onView = options.onView || (() => {});
@@ -97,31 +99,49 @@ function createSession(options = {}) {
     return lastScan.window.key;
   }
 
-  // Go through the day on screen, or several picked days one after another.
-  let progress = null; // Active job, including complete provisional cards.
+  // Go through the day on screen, several picked days, or a project campaign.
+  let progress = null; // Active job, including complete provisional cards or retro stage.
   let lastJob = null;
+  let jobAbort = null;
   const runDay = options.distillToday || dotjar.distillToday;
+  const runProject = options.distillProject || projects.distillProject;
+
   function distill(days) {
     if (distilling) return distilling;
+    const releaseLock = require("./operations").acquireModelLock("day", Array.isArray(days) ? days.join(",") : "today");
     const valid = (k) => typeof k === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k);
     const list = Array.isArray(days) && days.some(valid) ? [...new Set(days.filter(valid))].sort() : null;
-    progress = { id: require("crypto").randomUUID(), startedAt: Date.now(), status: "running", done: 0, total: list ? list.length : 1, day: list ? list[0] : lastScan ? lastScan.window.key : picked || null, preview: [], revision: 0 };
+    const controller = new AbortController();
+    jobAbort = controller;
+    progress = {
+      id: require("crypto").randomUUID(),
+      kind: "day",
+      startedAt: Date.now(),
+      status: "running",
+      done: 0,
+      total: list ? list.length : 1,
+      day: list ? list[0] : lastScan ? lastScan.window.key : picked || null,
+      preview: [],
+      revision: 0,
+    };
     const job = progress;
     lastJob = job;
     const onProgress = (items) => { job.preview = items; job.revision++; };
     if (!list) {
-      distilling = runDay(cfg, { language, day: lastScan ? lastScan.window.key : picked, onProgress })
+      distilling = runDay(cfg, { language, day: lastScan ? lastScan.window.key : picked, signal: controller.signal, onProgress })
         .then(async (res) => ({ view: await today(), found: res.found, again: res.again, costUsd: res.costUsd, days: 1, failed: [] }));
     } else {
       distilling = (async () => {
         let found = 0;
         const failed = [];
         for (const day of list) {
+          if (controller.signal.aborted) throw new Error("已取消");
           progress.day = day;
           progress.preview = []; progress.revision++;
           try {
-            found += (await runDay(cfg, { language, day, onProgress })).found;
+            found += (await runDay(cfg, { language, day, signal: controller.signal, onProgress })).found;
           } catch (err) {
+            if (controller.signal.aborted || err.message === "已取消") throw err;
             failed.push({ day, error: err.message, code: err.code });
           }
           progress.done++;
@@ -134,12 +154,67 @@ function createSession(options = {}) {
       job.status = "succeeded"; job.done = job.total; job.preview = []; job.result = result;
       return result;
     }, (error) => {
-      job.status = "failed"; job.error = error.message; job.code = error.code;
+      const cancelled = controller.signal.aborted || error?.message === "已取消";
+      job.status = cancelled ? "cancelled" : "failed";
+      job.error = cancelled ? "已取消" : error.message;
+      job.code = cancelled ? "CANCELLED" : error.code;
       throw error;
     }).finally(() => {
+      releaseLock();
       distilling = null;
       progress = null;
+      if (jobAbort === controller) jobAbort = null;
     });
+    return distilling;
+  }
+
+  function projectRetro(projectId, days) {
+    if (distilling) return distilling;
+    const releaseLock = require("./operations").acquireModelLock("project", String(projectId || ""));
+    const controller = new AbortController();
+    jobAbort = controller;
+    progress = {
+      id: require("crypto").randomUUID(),
+      kind: "project",
+      projectId: String(projectId || ""),
+      days: Number(days) || 14,
+      startedAt: Date.now(),
+      status: "running",
+      done: 0,
+      total: 1,
+      stage: "analyzing",
+      chars: 0,
+      preview: [],
+      revision: 0,
+    };
+    const job = progress;
+    lastJob = job;
+    const onProgress = (info) => {
+      if (info && typeof info === "object") {
+        job.stage = info.stage || job.stage;
+        job.chars = info.chars || job.chars;
+        job.revision++;
+      }
+    };
+    distilling = runProject(cfg, projectId, { language, days, signal: controller.signal, onProgress })
+      .then((result) => {
+        job.status = "succeeded";
+        job.done = 1;
+        job.result = result;
+        return result;
+      }, (error) => {
+        const cancelled = controller.signal.aborted || error?.message === "已取消";
+        job.status = cancelled ? "cancelled" : "failed";
+        job.error = cancelled ? "已取消" : error.message;
+        job.code = cancelled ? "CANCELLED" : error.code;
+        throw error;
+      })
+      .finally(() => {
+        releaseLock();
+        distilling = null;
+        progress = null;
+        if (jobAbort === controller) jobAbort = null;
+      });
     return distilling;
   }
 
@@ -172,11 +247,37 @@ function createSession(options = {}) {
       // not just for the HTTP request that accepts the job.
       const task = require("./operations").run(() => distill(days));
       task.catch(() => {}); // error is available through jobStatus, never unhandled
-      return { id: lastJob.id, startedAt: lastJob.startedAt };
+      return { id: lastJob.id, kind: lastJob.kind || "day", startedAt: lastJob.startedAt };
+    },
+    startProjectRetro(projectId, days) {
+      const task = require("./operations").run(() => projectRetro(projectId, days));
+      task.catch(() => {});
+      return { id: lastJob.id, kind: "project", projectId: lastJob.projectId, startedAt: lastJob.startedAt };
+    },
+    projectRetro,
+    projects: (days) => projects.listProjects(cfg, { days }),
+    projectDetail: (projectId, days) => projects.getProjectDetail(cfg, projectId, { days }),
+    applyRulePatch: (projectId, patchId, opts) => projects.applyRulePatch(cfg, projectId, patchId, opts),
+    undoRulePatch: (projectId, patchId) => projects.undoRulePatch(cfg, projectId, patchId),
+    skipRulePatch: (projectId, patchId) => projects.skipRulePatch(cfg, projectId, patchId),
+    saveProjectRetro(projectId, payload) {
+      const res = projects.saveProjectSynthesis(cfg, projectId, payload);
+      if (payload?.archive !== false) {
+        libraryDirty = true;
+        rebuildLibrary(true);
+      }
+      return res;
+    },
+    cancelJob(id) {
+      if (!progress || (id && progress.id !== id)) return { cancelled: false };
+      const activeId = progress.id;
+      progress.status = "cancelled";
+      if (jobAbort) jobAbort.abort();
+      return { cancelled: true, id: activeId };
     },
     jobStatus(id) {
       if (!lastJob || (id && id !== lastJob.id)) return null;
-      return { ...lastJob, preview: [...lastJob.preview] };
+      return { ...lastJob, preview: [...(lastJob.preview || [])] };
     },
     isDistilling: () => (progress ? { ...progress } : false),
     async calendar(month) {
@@ -286,7 +387,9 @@ function createSession(options = {}) {
       };
     },
 
-    language,
+    get language() {
+      return language;
+    },
     // Which engine goes through the day, and which others could.
     engine() {
       const engine = resolveEngine(cfg);
@@ -300,10 +403,103 @@ function createSession(options = {}) {
       cfg = config.save({ engine: id });
       return this.engine();
     },
+
+    settings() {
+      return {
+        engine: cfg.engine,
+        model: cfg.model || "sonnet",
+        codexModel: cfg.codexModel || "",
+        codexEffort: cfg.codexEffort || "low",
+        api: {
+          baseUrl: cfg.api?.baseUrl || "",
+          model: cfg.api?.model || "",
+          apiKeyEnv: cfg.api?.apiKeyEnv || "",
+          hasApiKey: Boolean(cfg.api?.apiKey),
+        },
+        depositDir: config.tildify(config.depositDir(cfg)),
+        noteDirs: (cfg.noteDirs || []).map(config.tildify),
+        dayStartHour: cfg.dayStartHour,
+        language: cfg.language || "auto",
+        wording: cfg.wording || "打捞",
+        wordings: words.names,
+        engines: engines(cfg),
+      };
+    },
+
+    saveSettings(patch = {}) {
+      if (!patch || typeof patch !== "object") throw new Error("无效的设置项");
+      const next = {};
+      if ("engine" in patch) {
+        if (!["auto", "claude-cli", "codex-cli", "openai"].includes(patch.engine)) throw new Error("无效的模型引擎");
+        next.engine = patch.engine;
+      }
+      if (typeof patch.model === "string") next.model = patch.model.trim() || "sonnet";
+      if (typeof patch.codexModel === "string") next.codexModel = patch.codexModel.trim();
+      if ("codexEffort" in patch && ["low", "medium", "high"].includes(patch.codexEffort)) next.codexEffort = patch.codexEffort;
+      if (patch.api && typeof patch.api === "object") {
+        const api = {
+          baseUrl: typeof patch.api.baseUrl === "string" ? patch.api.baseUrl.trim() : cfg.api?.baseUrl || "",
+          model: typeof patch.api.model === "string" ? patch.api.model.trim() : cfg.api?.model || "",
+          apiKeyEnv: typeof patch.api.apiKeyEnv === "string" ? patch.api.apiKeyEnv.trim() : cfg.api?.apiKeyEnv || "",
+          apiKey: cfg.api?.apiKey || "",
+        };
+        if (patch.api.clearApiKey === true) api.apiKey = "";
+        else if (typeof patch.api.apiKey === "string" && patch.api.apiKey.trim()) api.apiKey = patch.api.apiKey.trim();
+        next.api = api;
+      }
+      if (typeof patch.depositDir === "string" && patch.depositDir.trim()) {
+        const target = config.expandHome(patch.depositDir.trim());
+        if (!path.isAbsolute(target)) throw new Error("请填写完整的文件夹路径，例如 ~/笔记/收件箱");
+        require("./instance").assertWrite(target);
+        fs.mkdirSync(target, { recursive: true });
+        next.depositDir = target;
+      }
+      if (Array.isArray(patch.noteDirs)) {
+        next.noteDirs = patch.noteDirs
+          .map((d) => config.expandHome(String(d || "").trim()))
+          .filter((d) => d && path.isAbsolute(d));
+      }
+      if ("dayStartHour" in patch) {
+        const h = Number(patch.dayStartHour);
+        if (!Number.isInteger(h) || h < 0 || h > 23) throw new Error("作息切天时间需要是 0 到 23 之间的整数");
+        next.dayStartHour = h;
+      }
+      if ("language" in patch && ["auto", "zh", "en"].includes(patch.language)) {
+        next.language = patch.language;
+      }
+      if (typeof patch.wording === "string" && words.names.includes(patch.wording)) {
+        next.wording = patch.wording;
+      }
+      cfg = config.save(next);
+      language = options.language || config.resolveLanguage(cfg);
+      libraryDirty = true;
+      return {
+        settings: this.settings(),
+        meta: { ...this.engine(), wording: cfg.wording, language: cfg.language },
+      };
+    },
   };
   const operations = require("./operations");
   operations.wrap(rest, ["tick", "start", "skip", "snooze", "done", "set"]);
-  return operations.wrap(api, ["today", "distill", "keep", "skip", "reopen", "capture", "setDepositDir", "library", "removeFromLibrary", "restoreToLibrary", "setEngine"]);
+  return operations.wrap(api, [
+    "today",
+    "distill",
+    "projectRetro",
+    "applyRulePatch",
+    "undoRulePatch",
+    "skipRulePatch",
+    "saveProjectRetro",
+    "keep",
+    "skip",
+    "reopen",
+    "capture",
+    "setDepositDir",
+    "library",
+    "removeFromLibrary",
+    "restoreToLibrary",
+    "setEngine",
+    "saveSettings",
+  ]);
 }
 
 // Outside the desktop shell there is no system trash to hand a file to, so

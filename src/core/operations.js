@@ -9,6 +9,7 @@ const { AsyncLocalStorage } = require("async_hooks");
 const context = new AsyncLocalStorage();
 const base = () => path.join(require("./config").dataDir(), "operations");
 const gateFile = () => path.join(base(), "update.json");
+const modelLockFile = () => path.join(base(), "model-lock.json");
 function read(file) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw e; } }
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== "ESRCH"; } }
 function blocked() {
@@ -63,4 +64,27 @@ function active() {
   }
   return result;
 }
-module.exports = { run, wrap, close, open, active, gateFile, read, alive };
+function acquireModelLock(kind = "distill", target = "") {
+  blocked();
+  fs.mkdirSync(base(), { recursive: true });
+  const file = modelLockFile();
+  const existing = read(file);
+  if (existing && Number.isInteger(existing.pid) && existing.pid > 0 && alive(existing.pid)) {
+    const err = new Error("另一个捕捞或项目复盘任务正在运行，请等待完成或先取消它");
+    err.code = "MODEL_BUSY";
+    throw err;
+  }
+  if (existing) {
+    try { fs.unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  }
+  const id = crypto.randomUUID();
+  fs.writeFileSync(file, JSON.stringify({ id, pid: process.pid, kind, target, startedAt: Date.now() }), { flag: "wx", mode: 0o600 });
+  return () => {
+    try {
+      if (read(file)?.id === id) fs.unlinkSync(file);
+    } catch {
+      // already cleaned up
+    }
+  };
+}
+module.exports = { run, wrap, close, open, active, gateFile, modelLockFile, acquireModelLock, read, alive };
