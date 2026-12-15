@@ -1449,7 +1449,7 @@ kbd {
 .overview:has(.flow.is-wide) .overview-foot {
   position: sticky;
   bottom: 0;
-  background: linear-gradient(to bottom, transparent, rgb(var(--veil) / 0.88) 16px);
+  background: none;
 }
 .overview > .growth {
   max-width: min(820px, 100% - 2 * var(--gutter));
