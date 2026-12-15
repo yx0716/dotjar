@@ -121,14 +121,18 @@ test("multi-day sessions across agents and git worktrees fold into one project w
     ],
   });
 
-  const res = await projects.distillProject(cfg, proj.id, {
-    days: 7,
-    now,
-    run: async ({ prompt }) => {
-      seenPrompt = prompt;
-      return { text: mockAnswer, costUsd: 0.012, durationMs: 420, model: "mock-sonnet" };
-    },
-  });
+  const res = await projects.distillProject(
+    { ...cfg, engine: "openai", api: { baseUrl: "https://mock.local/v1", model: "mock-sonnet" } },
+    proj.id,
+    {
+      days: 7,
+      now,
+      run: async ({ prompt }) => {
+        seenPrompt = prompt;
+        return { text: mockAnswer, costUsd: 0.012, durationMs: 420, model: "mock-sonnet" };
+      },
+    }
+  );
 
   assert.match(seenPrompt, /默认使用 Node 20\+/, "existing AGENTS.md is fed to prevent duplicate rules");
   assert.match(seenPrompt, /Fix race condition on concurrent retry/, "git commit log from worktree branch is included");

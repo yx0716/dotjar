@@ -388,7 +388,7 @@ function createReaders(helpers) {
             const dirCandidate = unquoteArg(args.Cwd || args.DirectoryPath || args.SearchPath);
             const fileCandidate = unquoteArg(args.Path);
             const probe = dirCandidate || (fileCandidate ? path.dirname(fileCandidate) : "");
-            if (probe && path.isAbsolute(probe) && !probe.startsWith(geminiDir + path.sep) && !probe.startsWith("/tmp/") && !probe.startsWith("/private/tmp/")) {
+            if (probe && path.isAbsolute(probe) && !probe.startsWith(geminiDir + path.sep)) {
               session.cwd = probe;
               break;
             }
