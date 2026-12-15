@@ -117,16 +117,27 @@ function claudeAdded(name, input) {
   return "";
 }
 
+const BASE64_DATA = /"data"\s*:\s*"[A-Za-z0-9+/=\r\n]{2048,}"/g;
+const DATA_IMAGE_URI = /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{2048,}/g;
+
+function stripInlineBlobs(line) {
+  if (line.length <= 65536) return line;
+  if (!line.includes('"image') && !line.includes("data:image/") && !line.includes('"base64"')) return line;
+  return line.replace(BASE64_DATA, '"data":""').replace(DATA_IMAGE_URI, "[image]");
+}
+
 async function readClaudeSession(file, win, seen = new Set(), agent = "claude-code") {
   const session = newSession(agent, path.basename(file, ".jsonl"));
   // A title the person (or the desktop app) gave wins over the generated one.
   let named = false;
-  await eachLine(file, (line) => {
+  await eachLine(file, (rawLine) => {
     // Tool results are the bulk of a transcript and carry nothing we keep.
-    if (line.includes('"tool_use_id"')) return;
-    const isMsg = line.includes('"type":"user"') || line.includes('"type":"assistant"');
-    const isTitle = line.includes('"ai-title"') || line.includes('"custom-title"');
+    if (rawLine.includes('"tool_use_id"')) return;
+    const isMsg = rawLine.includes('"type":"user"') || rawLine.includes('"type":"assistant"');
+    const isTitle = rawLine.includes('"ai-title"') || rawLine.includes('"custom-title"');
     if (!isMsg && !isTitle) return;
+    if (rawLine.length > 8 * 1024 * 1024 && !rawLine.includes('"text"')) return;
+    const line = stripInlineBlobs(rawLine);
     let rec;
     try {
       rec = JSON.parse(line);
@@ -232,17 +243,65 @@ function codexText(item) {
   return "";
 }
 
+function isSubagentSource(src) {
+  if (!src) return false;
+  if (typeof src === "object") return "subagent" in src || Boolean(src.subagent);
+  return /subagent|sub_agent|guardian_review/i.test(String(src));
+}
+
+function changesFromApplyPatch(patchText, cwd, ts) {
+  const text = String(patchText || "");
+  if (!text.includes("*** Begin Patch")) return [];
+  const out = [];
+  let current = null;
+  const flush = () => {
+    if (current && current.file && current.action !== "delete") {
+      out.push({
+        path: resolvePath(current.moveTo || current.file, cwd),
+        action: current.action,
+        added: current.added.join("\n").slice(0, ADDED_LIMIT),
+        ts,
+      });
+    }
+    current = null;
+  };
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("*** Add File: ")) {
+      flush();
+      current = { file: line.slice(14).trim(), action: "write", added: [] };
+    } else if (line.startsWith("*** Update File: ")) {
+      flush();
+      current = { file: line.slice(17).trim(), action: "update", added: [] };
+    } else if (line.startsWith("*** Delete File: ")) {
+      flush();
+      current = { file: line.slice(17).trim(), action: "delete", added: [] };
+    } else if (current && line.startsWith("*** Move to: ")) {
+      current.moveTo = line.slice(13).trim();
+    } else if (current && (line.startsWith("*** End Patch") || line.startsWith("*** "))) {
+      flush();
+    } else if (current && line.startsWith("+") && !line.startsWith("+++")) {
+      current.added.push(line.slice(1));
+    }
+  }
+  flush();
+  return out;
+}
+
 async function readCodexSession(file, win) {
   const session = newSession("codex", path.basename(file, ".jsonl").replace(/^rollout-[\dT-]+?-(?=[0-9a-f]{8}-)/, ""));
   let subagent = false;
-  await eachLine(file, (line) => {
+  await eachLine(file, (rawLine) => {
     const wanted =
-      line.includes('"session_meta"') ||
-      line.includes('"task_complete"') ||
-      line.includes('"type":"UserMessage"') ||
-      line.includes('"type":"AgentMessage"') ||
-      line.includes('"type":"FileChange"');
+      rawLine.includes('"session_meta"') ||
+      rawLine.includes('"task_complete"') ||
+      rawLine.includes('"turn_aborted"') ||
+      rawLine.includes('"type":"UserMessage"') ||
+      rawLine.includes('"type":"AgentMessage"') ||
+      rawLine.includes('"type":"FileChange"') ||
+      rawLine.includes("*** Begin Patch");
     if (!wanted) return;
+    if (rawLine.length > 8 * 1024 * 1024 && !rawLine.includes('"text"') && !rawLine.includes("*** Begin Patch")) return;
+    const line = stripInlineBlobs(rawLine);
     let rec;
     try {
       rec = JSON.parse(line);
@@ -252,19 +311,43 @@ async function readCodexSession(file, win) {
     const p = rec.payload || {};
     if (rec.type === "session_meta") {
       if (p.cwd && !session.cwd) session.cwd = p.cwd;
-      const src = p.thread_source || p.source;
-      if (src && typeof src === "object" ? "subagent" in src : /subagent|sub_agent/i.test(String(src || ""))) subagent = true;
+      if (isSubagentSource(p.source) || isSubagentSource(p.thread_source)) subagent = true;
+      return;
+    }
+    const ts = Date.parse(rec.timestamp);
+    if (rec.type === "response_item") {
+      if (!inWindow(ts, win)) return;
+      if ((p.type === "custom_tool_call" || p.type === "function_call") && (p.name === "apply_patch" || String(p.input || p.arguments || "").includes("*** Begin Patch"))) {
+        let patchText = p.input || "";
+        if (!patchText && typeof p.arguments === "string") {
+          try { const args = JSON.parse(p.arguments); patchText = args.patch || args.input || p.arguments; }
+          catch { patchText = p.arguments; }
+        }
+        session.touched.push(...changesFromApplyPatch(patchText, session.cwd, ts));
+      }
       return;
     }
     if (rec.type !== "event_msg") return;
-    const ts = Date.parse(rec.timestamp);
     if (!session.human && p.type === "item_completed" && p.item && p.item.type === "UserMessage" && cleanHumanText(codexText(p.item))) session.human = true;
     if (!inWindow(ts, win)) return;
 
+    const latestTurn = session.turns[session.turns.length - 1];
+    if (latestTurn && Number.isFinite(ts)) latestTurn.activeTs = ts;
+
+    if (p.type === "turn_aborted") {
+      if (latestTurn) {
+        latestTurn.open = false;
+        latestTurn.aborted = true;
+      }
+      return;
+    }
     if (p.type === "task_complete") {
       if (p.last_agent_message) setReply(session, ts, String(p.last_agent_message).trim());
       const finished = session.turns[session.turns.length - 1];
-      if (finished) finished.open = false;
+      if (finished) {
+        finished.open = false;
+        finished.activeTs = ts;
+      }
       return;
     }
     if (p.type !== "item_completed" || !p.item) return;
@@ -277,7 +360,9 @@ async function readCodexSession(file, win) {
       const text = codexText(item).trim();
       if (text) {
         setReply(session, ts, text);
-        session.turns[session.turns.length - 1].open = true; // said something, not yet done
+        const cur = session.turns[session.turns.length - 1];
+        cur.open = true; // said something, not yet done
+        cur.activeTs = ts;
       }
     } else if (item.type === "FileChange" && item.changes && typeof item.changes === "object") {
       for (const [filePath, change] of Object.entries(item.changes)) {
@@ -321,22 +406,30 @@ function codexTitles(codexDir) {
 function listCodexRollouts(codexDir, win) {
   const root = path.join(codexDir, "sessions");
   const out = [];
+  const seenDirs = new Set();
+  const seenFiles = new Set();
   // Rollouts are filed under the day a session started; a long session keeps
-  // appending, so look back a week and let mtime decide.
-  for (let back = 0; back <= 7; back++) {
-    const d = new Date(win.start - back * DAY_MS + 12 * 3600 * 1000);
-    for (const day of [d, new Date(d.getTime() + DAY_MS)]) {
-      const dir = path.join(root, String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate()));
-      let files;
-      try {
-        files = fs.readdirSync(dir);
-      } catch {
-        continue;
-      }
-      for (const f of files) {
-        if (!f.startsWith("rollout-") || !f.endsWith(".jsonl")) continue;
-        const file = path.join(dir, f);
-        if (!out.includes(file) && touchedSince(file, win.start)) out.push(file);
+  // appending, so look back a week before win.start and walk all the way
+  // through win.end (which may span an entire month in monthActivity).
+  const from = win.start - 7 * DAY_MS;
+  const until = Math.max(win.start, win.end) + DAY_MS;
+  for (let ts = from; ts <= until; ts += 12 * 3600 * 1000) {
+    const day = new Date(ts);
+    const dir = path.join(root, String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate()));
+    if (seenDirs.has(dir)) continue;
+    seenDirs.add(dir);
+    let files;
+    try {
+      files = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      if (!f.startsWith("rollout-") || !f.endsWith(".jsonl")) continue;
+      const file = path.join(dir, f);
+      if (!seenFiles.has(file) && touchedSince(file, win.start)) {
+        seenFiles.add(file);
+        out.push(file);
       }
     }
   }
@@ -477,15 +570,35 @@ function safeStat(file) {
 
 const rootCache = new Map();
 
+function resolveGitWorktreeRoot(dir) {
+  const dotGit = path.join(dir, ".git");
+  try {
+    const st = fs.statSync(dotGit);
+    if (st.isFile()) {
+      const head = fs.readFileSync(dotGit, "utf8").trim();
+      const m = /^gitdir:\s*(.+)$/i.exec(head);
+      if (m) {
+        const gitDir = path.resolve(dir, m[1].trim());
+        const norm = gitDir.replace(/\\/g, "/");
+        const wtIdx = norm.lastIndexOf("/.git/worktrees/");
+        if (wtIdx > 0) return path.normalize(gitDir.slice(0, wtIdx));
+      }
+    }
+  } catch {
+    // Fallback to directory itself.
+  }
+  return dir;
+}
+
 // The repo or vault a directory belongs to, so sessions started in different
-// subfolders of one project are counted as that one project.
+// subfolders or git worktrees of one project are counted as that one project.
 function projectRoot(cwd) {
   if (!cwd) return cwd;
   if (rootCache.has(cwd)) return rootCache.get(cwd);
   let root = cwd;
   for (let dir = cwd; ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, ".git")) || fs.existsSync(path.join(dir, ".obsidian"))) {
-      root = dir;
+      root = resolveGitWorktreeRoot(dir);
       break;
     }
     if (path.dirname(dir) === dir) break;
@@ -495,10 +608,15 @@ function projectRoot(cwd) {
 }
 
 function finalize(session, home) {
-  if (session.project) return finalizeTimes(session);
+  if (session.project) {
+    if (!session.repoRoot && session.cwd) session.repoRoot = projectRoot(session.cwd);
+    return finalizeTimes(session);
+  }
   // A worktree, or the folder that holds them, belongs to the repository.
   const folded = session.cwd.replace(/[\\/](?:\.claude[\\/])?worktrees(?:[\\/].*)?$/, "");
-  session.project = projectLabel(projectRoot(folded), home);
+  const root = projectRoot(session.cwd ? resolveGitWorktreeRoot(folded || session.cwd) : "");
+  session.repoRoot = root || folded;
+  session.project = projectLabel(session.repoRoot, home);
   return finalizeTimes(session);
 }
 
@@ -527,6 +645,7 @@ async function collectDay(options) {
     ...claudeRoots.flatMap((root) => byAge(listClaudeTranscripts(root.dir, win)).map((f) => () => readClaudeSession(f, win, seen, root.agent))),
     ...listCodexRollouts(codexDir, win).map((f) => async () => {
       const session = await readCodexSession(f, win);
+      if (!session) return null;
       if (!titles) titles = codexTitles(codexDir);
       if (titles.has(session.id)) session.title = titles.get(session.id);
       return session;
@@ -573,4 +692,6 @@ module.exports = {
   otherAgents,
   cleanHumanText,
   isAutomation,
+  projectRoot,
+  changesFromApplyPatch,
 };

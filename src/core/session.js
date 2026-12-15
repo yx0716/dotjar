@@ -30,9 +30,15 @@ function createSession(options = {}) {
     return view;
   }
 
-  function rebuildLibrary() {
+  let libraryDirty = true;
+  let lastSettledStamp = "";
+
+  function rebuildLibrary(force = true) {
+    if (!force && !libraryDirty && fs.existsSync(library.libraryPath())) return library.libraryPath();
     try {
-      return library.build(cfg, new Date(), language);
+      const built = library.build(cfg, new Date(), language);
+      libraryDirty = false;
+      return built;
     } catch (err) {
       console.error(`汇总页没能生成：${err.message}`);
       return null;
@@ -65,16 +71,24 @@ function createSession(options = {}) {
     if (pick === "auto") picked = undefined;
     else if (typeof pick === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pick)) picked = pick;
     lastScan = await dotjar.scan(cfg, new Date(), { day: picked, cache: dayCache });
-    rebuildLibrary();
+    const stamp = `${lastScan.window.key}:${JSON.stringify(lastScan.day.settled || [])}`;
+    if (stamp !== lastSettledStamp) {
+      lastSettledStamp = stamp;
+      libraryDirty = true;
+    }
+    if (!fs.existsSync(library.libraryPath())) rebuildLibrary(true);
     return present(dotjar.view(cfg, lastScan));
   }
 
   // A decision may land in an earlier day's ledger (a candidate carried over),
   // so the day on screen is read back rather than assumed.
-  function afterEdit() {
+  function afterEdit(rebuild = true) {
     if (!lastScan) return today();
     lastScan = { ...lastScan, day: ledger.loadDay(lastScan.window.key) };
-    rebuildLibrary();
+    if (rebuild) {
+      libraryDirty = true;
+      rebuildLibrary(true);
+    }
     return present(dotjar.view(cfg, lastScan));
   }
 
@@ -182,7 +196,7 @@ function createSession(options = {}) {
 
     skip(id) {
       ledger.skip(ledger.dayOf(id, dayKey()), id);
-      return afterEdit();
+      return afterEdit(false);
     },
 
     async reopen(id) {

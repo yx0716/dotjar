@@ -22,6 +22,18 @@ function start(day, engine, model) {
     endedAt: null, status: "running", usage: null, usageComplete: false, found: null });
 }
 function update(record, patch) { return write(Object.assign(record, patch)); }
+const parsedCache = new Map();
+
+function readRunFile(file) {
+  const st = fs.statSync(file);
+  const hit = parsedCache.get(file);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return { ...hit.record };
+  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (parsedCache.size > 2000) parsedCache.clear();
+  parsedCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, record });
+  return { ...record };
+}
+
 function list(day) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) throw new Error("请选择有效日期");
   let files;
@@ -30,7 +42,7 @@ function list(day) {
   for (const name of files) {
     if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue;
     try {
-      const r = JSON.parse(fs.readFileSync(path.join(root(), name), "utf8"));
+      const r = readRunFile(path.join(root(), name));
       if (r.day !== day) continue;
       // Recover presentation after a crash without rewriting another process's files.
       if (r.status === "running" && (!Number.isInteger(r.pid) || r.pid <= 0 || !alive(r.pid))) r.status = "interrupted";

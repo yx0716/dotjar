@@ -184,3 +184,11 @@ test("it is off until switched on, and can be asked for by hand either way", asy
   // Nonsense is not kept.
   assert.deepEqual(rest.settings({ rest: { enabled: "yes", everyMin: -4, forMin: "soon" } }), { enabled: true, everyMin: 50, forMin: 5 });
 });
+
+test("a thirty-second rest is saved and runs for thirty seconds", () => {
+  const { r, cfg } = timer();
+  assert.equal(r.set({ forMin: 0.5 }).forMin, 0.5);
+  assert.equal(cfg().rest.forMin, 0.5);
+  const status = r.start();
+  assert.equal(status.endsAt - status.startedAt, 30 * 1000);
+});

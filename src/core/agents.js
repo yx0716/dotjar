@@ -4,11 +4,12 @@
 // Each returns sessions in the same shape sources.js builds for Claude Code
 // and Codex: what the person asked, and how the agent closed each ask.
 //
-//   Cursor      ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl
-//   OpenClaw    ~/.openclaw/agents/<agent>/sessions/<id>.jsonl
-//   Gemini CLI  ~/.gemini/tmp/<project>/chats/session-*.json
-//   Qwen Code   ~/.qwen/tmp/<project>/chats/session-*.json   (a Gemini CLI fork)
-//   opencode    ~/.local/share/opencode/storage/{session,message,part}
+//   Cursor       ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl
+//   OpenClaw     ~/.openclaw/agents/<agent>/sessions/<id>.jsonl
+//   Antigravity  ~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl
+//   Gemini CLI   ~/.gemini/tmp/<project>/chats/session-*.json
+//   Qwen Code    ~/.qwen/tmp/<project>/chats/session-*.json   (a Gemini CLI fork)
+//   opencode     ~/.local/share/opencode/storage/{session,message,part}
 //
 // Agents that write Claude Code's own transcript format under a different
 // folder are listed in CLAUDE_COMPATIBLE and read by the Claude reader.
@@ -31,6 +32,7 @@ const AGENT_NAME = {
   codex: "Codex",
   cursor: "Cursor",
   openclaw: "OpenClaw",
+  antigravity: "Antigravity",
   "gemini-cli": "Gemini CLI",
   "qwen-code": "Qwen Code",
   opencode: "opencode",
@@ -263,7 +265,10 @@ function createReaders(helpers) {
     for (const project of list(path.join(storage, "session"))) {
       for (const name of list(path.join(storage, "session", project))) {
         if (!name.startsWith("ses_") || !name.endsWith(".json")) continue;
-        const meta = readJson(path.join(storage, "session", project, name));
+        const sessionFile = path.join(storage, "session", project, name);
+        const st = stat(sessionFile);
+        if (!st || st.mtimeMs < win.start) continue;
+        const meta = readJson(sessionFile);
         if (!meta || !meta.id) continue;
         const updated = (meta.time && (meta.time.updated || meta.time.created)) || 0;
         if (updated && updated < win.start) continue;
@@ -293,19 +298,148 @@ function createReaders(helpers) {
     return sessions;
   }
 
+  // ----------------------------------------------------------- Antigravity
+
+  function antigravityTitle(agyRoot, id) {
+    try {
+      const pb = fs.readFileSync(path.join(agyRoot, "annotations", `${id}.pbtxt`), "utf8");
+      const m = /\btitle:\s*"((?:[^"\\]|\\.)*)"/.exec(pb);
+      if (!m) return "";
+      return JSON.parse(`"${m[1]}"`);
+    } catch {
+      return "";
+    }
+  }
+
+  function extractAntigravityPrompt(raw) {
+    const text = String(raw || "");
+    const tag = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(text);
+    if (tag) {
+      const inner = cleanHumanText(tag[1]);
+      if (inner) return inner;
+      if (text.includes("The user has approved this document.")) return "批准方案继续执行";
+      return "";
+    }
+    const stripped = text
+      .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
+      .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "");
+    return cleanHumanText(stripped);
+  }
+
+  function parseToolArgObject(rawArgs) {
+    if (!rawArgs) return {};
+    if (typeof rawArgs === "object") return rawArgs;
+    if (typeof rawArgs === "string") {
+      try { return JSON.parse(rawArgs); } catch { return {}; }
+    }
+    return {};
+  }
+
+  function unquoteArg(val) {
+    if (typeof val !== "string") return "";
+    const trimmed = val.trim();
+    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+      try { return JSON.parse(trimmed); } catch { return trimmed.slice(1, -1); }
+    }
+    return trimmed;
+  }
+
+  function readAntigravity(home, win) {
+    const agyRoot = path.join(home, ".gemini", "antigravity");
+    const brainRoot = path.join(agyRoot, "brain");
+    const geminiDir = path.join(home, ".gemini");
+    const sessions = [];
+    for (const id of list(brainRoot)) {
+      const file = path.join(brainRoot, id, ".system_generated", "logs", "transcript.jsonl");
+      const st = stat(file);
+      if (!st || st.mtimeMs < win.start) continue;
+      let text;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch {
+        continue;
+      }
+      if (!text.includes('"USER_EXPLICIT"')) continue; // skip subagent transcripts
+      const session = newSession("antigravity", id);
+      session.title = antigravityTitle(agyRoot, id);
+      for (const line of text.split(/\r?\n/)) {
+        if (!line || line.includes('"type":"GENERIC"') || line.includes('"type":"SYSTEM_MESSAGE"')) continue;
+        if (!line.includes('"USER_INPUT"') && !line.includes('"PLANNER_RESPONSE"')) continue;
+        let rec;
+        try {
+          rec = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const ts = Date.parse(rec.created_at || rec.timestamp);
+        if (rec.source === "USER_EXPLICIT" && rec.type === "USER_INPUT") {
+          const ask = extractAntigravityPrompt(rec.content);
+          if (ask) session.human = true;
+          if (ask && inWindow(ts, win)) pushTurn(session, ts, ask);
+          continue;
+        }
+        if (rec.source !== "MODEL" || rec.type !== "PLANNER_RESPONSE") continue;
+        const calls = Array.isArray(rec.tool_calls) ? rec.tool_calls : [];
+        // Infer workspace directory even from earlier steps if not yet known.
+        if (!session.cwd && calls.length) {
+          for (const call of calls) {
+            const args = parseToolArgObject(call && call.args);
+            const dirCandidate = unquoteArg(args.Cwd || args.DirectoryPath || args.SearchPath);
+            const fileCandidate = unquoteArg(args.Path);
+            const probe = dirCandidate || (fileCandidate ? path.dirname(fileCandidate) : "");
+            if (probe && path.isAbsolute(probe) && !probe.startsWith(geminiDir + path.sep) && !probe.startsWith("/tmp/") && !probe.startsWith("/private/tmp/")) {
+              session.cwd = probe;
+              break;
+            }
+          }
+        }
+        if (!inWindow(ts, win)) continue;
+        let current = session.turns[session.turns.length - 1];
+        if (!current) {
+          current = { ts, user: "", reply: "" };
+          session.turns.push(current);
+        }
+        current.activeTs = ts;
+        current.open = rec.status !== "CANCELED" && rec.status !== "FAILED" && calls.length > 0;
+        if (typeof rec.content === "string" && rec.content.trim()) {
+          setReply(session, ts, rec.content.trim());
+        }
+        for (const call of calls) {
+          if (!call || (call.name !== "write_file" && call.name !== "edit_file")) continue;
+          const args = parseToolArgObject(call.args);
+          const targetPath = unquoteArg(args.Path);
+          if (!targetPath || !path.isAbsolute(targetPath) || targetPath.startsWith(brainRoot + path.sep)) continue;
+          let added = "";
+          if (call.name === "write_file") added = unquoteArg(args.Content);
+          else if (Array.isArray(args.Edits)) added = args.Edits.map((e) => unquoteArg(e && e.Replacement)).filter(Boolean).join("\n");
+          else added = unquoteArg(args.Replacement);
+          session.touched.push({
+            path: path.normalize(targetPath),
+            action: call.name === "write_file" ? "write" : "update",
+            added: String(added || "").slice(0, 4000),
+            ts,
+          });
+        }
+      }
+      if (session.human) sessions.push(session);
+    }
+    return sessions;
+  }
+
   function readAll(home, win) {
     const xdg = process.env.XDG_DATA_HOME;
     const opencodeRoots = [path.join(home, ".local", "share", "opencode", "storage"), xdg ? path.join(xdg, "opencode", "storage") : null].filter(Boolean);
     return [
       ...readCursor(home, win),
       ...readOpenClaw(home, win),
+      ...readAntigravity(home, win),
       ...readGeminiFamily(path.join(home, ".gemini"), "gemini-cli", win),
       ...readGeminiFamily(path.join(home, ".qwen"), "qwen-code", win),
       ...[...new Set(opencodeRoots)].flatMap((root) => readOpencode(root, win)),
     ];
   }
 
-  return { readAll, readCursor, readOpenClaw, readGeminiFamily, readOpencode };
+  return { readAll, readCursor, readOpenClaw, readAntigravity, readGeminiFamily, readOpencode };
 }
 
 module.exports = { CLAUDE_COMPATIBLE, AGENT_NAME, createReaders, decodeDashedPath, textOf };

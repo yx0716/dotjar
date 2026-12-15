@@ -357,13 +357,22 @@ function parseCliOutput(stdout) {
   return meta;
 }
 
-const claudeStreaming = new Map();
-function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, signal, onText, onUsage }) {
-  if (onText && !claudeStreaming.has(claudePath)) {
+const claudeCaps = new Map();
+function probeClaude(claudePath) {
+  if (!claudeCaps.has(claudePath)) {
     const probe = require("child_process").spawnSync(claudePath, ["--help"], { encoding: "utf8", timeout: 8000, env: cliEnv() });
-    claudeStreaming.set(claudePath, (probe.stdout || "").includes("--include-partial-messages"));
+    const help = probe.stdout || "";
+    claudeCaps.set(claudePath, {
+      streaming: help.includes("--include-partial-messages"),
+      strictMcp: help.includes("--strict-mcp-config"),
+    });
   }
-  const streaming = onText && claudeStreaming.get(claudePath);
+  return claudeCaps.get(claudePath);
+}
+
+function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, signal, onText, onUsage }) {
+  const caps = (onText || !claudeCaps.has(claudePath)) ? probeClaude(claudePath) : claudeCaps.get(claudePath);
+  const streaming = Boolean(onText && caps.streaming);
   return new Promise((resolve, reject) => {
     const args = [
       "-p",
@@ -373,6 +382,7 @@ function runClaude({ claudePath, model, prompt, cwd, timeoutMs = TIMEOUT_MS, sig
       "--no-session-persistence",
       "--append-system-prompt", SYSTEM_NUDGE,
     ];
+    if (caps.strictMcp) args.push("--strict-mcp-config");
     if (streaming) args.push("--verbose", "--include-partial-messages");
     if (model) args.push("--model", model);
     let child;
@@ -656,8 +666,23 @@ function fail(message, code) {
 
 async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, language, signal, run, onProgress }) {
   require("./instance").assertModel();
-  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
   const engine = resolveEngine(config);
+  let api = null, codexPath = null, claudePath = null;
+  if (engine === "openai") {
+    api = apiSettings(config);
+    if (!api.baseUrl || !api.model) {
+      throw fail("还没配置模型接口。可在右上角「设置」或 ~/.dotjar/config.json 的 api 里填写 baseUrl 和 model（密钥填 apiKey，或用 apiKeyEnv 指向环境变量）。", "NO_API");
+    }
+  } else if (engine === "codex-cli") {
+    codexPath = findCodex(config.codexPath);
+    if (!codexPath) throw fail("找不到 codex 命令。在终端运行 which codex 确认已安装，或者换成 Claude / 模型接口。", "NO_CODEX");
+  } else {
+    claudePath = findClaude(config.claudePath);
+    if (!claudePath) {
+      throw fail("这台机器上没找到 claude 或 codex 命令。装上其中一个；或者打开页面右上角「设置」填一个 OpenAI 兼容的接口。", "NO_CLI");
+    }
+  }
+  const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, language });
   const record = runs.start(dayKey, engine, engine === "openai" ? config.api?.model : engine === "codex-cli" ? config.codexModel : config.model);
   let previous = "";
   const onText = onProgress ? (text) => {
@@ -670,20 +695,10 @@ async function distill({ config, cwd, dayKey, digest, settled, kept, pending, sk
   try {
     if (signal?.aborted) throw new Error("已取消");
     if (engine === "openai") {
-      const api = apiSettings(config);
-      if (!api.baseUrl || !api.model) {
-        throw fail("还没配置模型接口。在 ~/.dotjar/config.json 的 api 里填写 baseUrl 和 model（密钥填 apiKey，或用 apiKeyEnv 指向环境变量）。", "NO_API");
-      }
       res = await (run || runOpenAI)({ ...api, prompt, signal, onText, onUsage });
     } else if (engine === "codex-cli") {
-      const codexPath = findCodex(config.codexPath);
-      if (!codexPath) throw fail("找不到 codex 命令。在终端运行 which codex 确认已安装，或者换成 Claude 来整理。", "NO_CODEX");
       res = await (run || runCodex)({ codexPath, model: config.codexModel, effort: config.codexEffort, prompt, cwd, signal, onText, onUsage });
     } else {
-      const claudePath = findClaude(config.claudePath);
-      if (!claudePath) {
-        throw fail("这台机器上没找到 claude 或 codex 命令。装上其中一个；都装不了的话，在 ~/.dotjar/config.json 的 api 里填一个 OpenAI 兼容的接口。", "NO_CLI");
-      }
       res = await (run || runClaude)({ claudePath, model: config.model, prompt, cwd, signal, onText, onUsage });
     }
     // Persist accounting before interpreting the model's answer: invalid JSON

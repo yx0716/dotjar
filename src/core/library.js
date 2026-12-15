@@ -661,27 +661,55 @@ const LIBRARY_JS = `
 })();
 `;
 
-function build(cfg = config.load(), now = new Date(), language) {
-  const file = libraryPath();
-  const html = renderPage(collect(cfg, language), now);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, html);
-  fs.renameSync(tmp, file);
-  // Keep the same relative font URLs working when the page is opened as a file.
-  const fontDir = path.join(path.dirname(file), "fonts");
+const sourceFontCache = new Map();
+const verifiedFontStamps = new Map();
+
+function sourceFontBytes(source) {
+  if (!sourceFontCache.has(source)) sourceFontCache.set(source, fs.readFileSync(source));
+  return sourceFontCache.get(source);
+}
+
+function fontStamp(st) {
+  return `${st.mtimeMs}:${st.size}:${st.ino}`;
+}
+
+function syncFonts(fontDir) {
   for (const name of ["huiwen-mincho-titles.woff", "lxgw-wenkai-regular.woff", "lxgw-wenkai-medium.woff"]) {
     try {
       const source = path.join(__dirname, "../overlay/fonts", name);
       const target = path.join(fontDir, name);
       fs.mkdirSync(fontDir, { recursive: true });
-      if (!fs.existsSync(target) || !fs.readFileSync(target).equals(fs.readFileSync(source))) {
-        fs.copyFileSync(source, target);
+      const srcBytes = sourceFontBytes(source);
+      if (fs.existsSync(target)) {
+        const st = fs.statSync(target);
+        const stamp = fontStamp(st);
+        if (verifiedFontStamps.get(target) === stamp) continue;
+        if (st.size === srcBytes.length && fs.readFileSync(target).equals(srcBytes)) {
+          verifiedFontStamps.set(target, stamp);
+          continue;
+        }
       }
+      fs.copyFileSync(source, target);
+      verifiedFontStamps.set(target, fontStamp(fs.statSync(target)));
     } catch {
       // Fonts are optional: a missing asset or unwritable folder uses fallbacks.
     }
   }
+}
+
+function build(cfg = config.load(), now = new Date(), language) {
+  const file = libraryPath();
+  const html = renderPage(collect(cfg, language), now);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${require("crypto").randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, html);
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  // Keep the same relative font URLs working when the page is opened as a file.
+  syncFonts(path.join(path.dirname(file), "fonts"));
   return file;
 }
 
