@@ -477,20 +477,20 @@
     for (let u = 0; u <= vw; u += 18) {
       const x = u + left;
       const w = halfAt(x);
-      puff(bed, u, cyAt(x) + ext + gauss() * w * 0.35, 2.2 * w + 60, tint(), 0.014 * glowAt(x) * STRONG);
+      puff(bed, u, cyAt(x) + ext + gauss() * w * 0.28, 1.65 * w + 36, tint(), 0.009 * glowAt(x) * STRONG);
     }
     for (let u = 0; u <= vw; u += 9) {
       const x = u + left;
       const w = halfAt(x);
       const b = glowAt(x) * STRONG;
       for (let k = 0; k < 2; k++) {
-        puff(bed, u + gauss() * 8, cyAt(x) + ext + gauss() * 0.5 * w, (0.6 + rnd() * 0.8) * w + 16, tint(), (0.032 + rnd() * 0.045) * b * Math.pow(46 / w, 1.25));
+        puff(bed, u + gauss() * 7, cyAt(x) + ext + gauss() * 0.42 * w, (0.52 + rnd() * 0.65) * w + 12, tint(), (0.021 + rnd() * 0.032) * b * Math.pow(46 / w, 1.25));
       }
     }
     for (let u = 0; u <= vw; u += 9) {
       const x = u + left;
       const w = halfAt(x);
-      puff(bed, u, cyAt(x) + ext + gauss() * 0.1 * w, w * 0.3 + 10, TINTS[TINTS.length - 1], 0.055 * noise(x) * glowAt(x) * STRONG);
+      puff(bed, u, cyAt(x) + ext + gauss() * 0.09 * w, w * 0.28 + 8, TINTS[TINTS.length - 1], 0.048 * noise(x) * glowAt(x) * STRONG);
     }
     bed.globalCompositeOperation = "destination-out";
     for (let u = 0; u <= vw; u += 8) {
@@ -657,9 +657,9 @@
       const w = at(wide, y);
       const b = at(glow, y) * fade(y) * STRONG;
       if (b < 0.02) continue;
-      for (let k = 0; k < 2; k++) puff(bed, xAt(y) + gauss() * w * 0.5, y + ext + gauss() * 8, w * (0.62 + rnd() * 0.8) + 16, tint(), (0.035 + rnd() * 0.05) * b);
-      puff(bed, xAt(y) + gauss() * w * 0.14, y + ext, w * 0.4 + 9, TINTS[TINTS.length - 1], 0.07 * b);
-      if (!narrow) puff(bed, xAt(y) + gauss() * w * 0.7, y + ext + gauss() * 10, w * 1.7 + 46, tint(), 0.014 * b);
+      for (let k = 0; k < 2; k++) puff(bed, xAt(y) + gauss() * w * 0.42, y + ext + gauss() * 7, w * (0.52 + rnd() * 0.65) + 12, tint(), (0.024 + rnd() * 0.035) * b);
+      puff(bed, xAt(y) + gauss() * w * 0.12, y + ext, w * 0.36 + 8, TINTS[TINTS.length - 1], 0.058 * b);
+      if (!narrow) puff(bed, xAt(y) + gauss() * w * 0.55, y + ext + gauss() * 10, w * 1.45 + 34, tint(), 0.009 * b);
     }
 
     const clouds = Array.from({ length: narrow ? 8 : 16 }, () => ({ u: rnd() * full, side: gauss() * 0.42, size: 0.6 + rnd() * 0.8, speed: 5 + rnd() * 7, alpha: 0.05 + rnd() * 0.07, rgb: tint() }));

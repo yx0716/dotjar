@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("dotjarBridge", {
   cancelJob: (id) => call("dotjar:cancel-job", id),
   jobStatus: (id) => call("dotjar:job-status", id),
   distilling: () => call("dotjar:distilling"),
-  setEngine: (id) => call("dotjar:set-engine", id),
+  setEngine: (id, model) => call("dotjar:set-engine", id, model),
   settings: () => call("dotjar:settings"),
   saveSettings: (patch) => call("dotjar:save-settings", patch),
   rest: (beat) => call("dotjar:rest", beat),

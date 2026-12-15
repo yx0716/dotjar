@@ -61,7 +61,7 @@ Ask dotjar to nudge you away from the screen every so often (continuous sliders 
 
 Reads local conversation transcripts from **Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Qwen Code, opencode, OpenClaw, CodeBuddy** and others, plus read-only `git log --stat` and compact bugfix diffs during project retrospectives.
 
-Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM private keys, `sk-*` / `ghp_*` / `AKIA*` tokens, Bearer headers, JWTs, URL credentials and `.env` secret assignments. Open **Settings** in the top bar to configure local `claude`, `codex` or any OpenAI-compatible endpoint visually (API keys are stored locally with `0600` permissions and never echoed back to the browser), and **Cancel** any running job at any time.
+Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM private keys, `sk-*` / `ghp_*` / `AKIA*` tokens, Bearer headers, JWTs, URL credentials and `.env` secret assignments. Analysis **defaults to local Neon (Antigravity CLI `agy`, `gemini-4-neon-high`)** when installed, and the top bar provides a one-click engine popover (**Neon** with `High` / `XHigh` / `Medium` / `Low` reasoning tiers, **Claude CLI**, **Codex CLI**, or **OpenAI-compatible API**) alongside a one-click **`ZH` / `EN` language toggle**. Open **Settings** to configure endpoints and parameters visually (API keys are stored locally with `0600` permissions and never echoed back to the browser), and **Cancel** any running job at any time.
 
 ## Background streaming & usage ledger
 

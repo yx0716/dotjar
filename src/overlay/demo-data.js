@@ -549,16 +549,26 @@
     { id: "cursor", name: "Cursor", sessions: 1 },
   ];
 
-  function createBridge(host) {
+  function createBridge(host, initialLang) {
     const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
-    const wantLang = params.get("lang") || (typeof navigator !== "undefined" ? navigator.language : "zh");
-    const lang = String(wantLang).toLowerCase().startsWith("en") ? "en" : "zh";
-    const data = DATA[lang];
+    let storedLang = "";
+    try {
+      if (typeof window !== "undefined" && window.localStorage) storedLang = window.localStorage.getItem("dotjar.demo.lang") || "";
+    } catch {
+      // storage blocked
+    }
+    const wantLang = initialLang || params.get("lang") || storedLang || (typeof navigator !== "undefined" ? navigator.language : "zh");
+    let lang = String(wantLang).toLowerCase().startsWith("en") ? "en" : "zh";
     const scene = params.get("state") || "";
-    const items = data.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" }));
+    const itemsByLang = {
+      zh: DATA.zh.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
+      en: DATA.en.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
+    };
     let distilledAt = scene === "fresh" ? null : new Date(2026, 2, 18, 17, 42).getTime();
 
     function view() {
+      const data = DATA[lang];
+      const items = itemsByLang[lang];
       const kept = items.filter((i) => i.status === "kept");
       return {
         day: DAY,
@@ -573,7 +583,7 @@
         ],
         stats: { sessions: 9, turns: 41, projects: 3, agents: AGENTS },
         distilledAt,
-        model: "demo",
+        model: "gemini-4-neon-high",
         turnsSince: 0,
         candidates: distilledAt ? items.filter((i) => i.status === "open") : [],
         kept: kept.map((k) => ({ ...k, fileLabel: `${data.depositDir}/${k.title}.md` })),
@@ -599,8 +609,10 @@
     }
 
     const set = (id, status) => {
-      const item = items.find((i) => i.id === id);
-      if (item) item.status = status;
+      for (const l of ["zh", "en"]) {
+        const item = itemsByLang[l].find((i) => i.id === id);
+        if (item) item.status = status;
+      }
       return Promise.resolve(view());
     };
 
@@ -631,23 +643,40 @@
       return restStatus();
     };
 
-    let engine = "claude-cli";
+    let engine = "neon-cli";
+    let neonModel = "gemini-4-neon-high";
     let demoSettings = {
       engine: "auto",
+      neonModel: "gemini-4-neon-high",
       model: "sonnet",
       codexModel: "",
       codexEffort: "low",
       api: { baseUrl: "", model: "", apiKeyEnv: "OPENAI_API_KEY", hasApiKey: false },
-      depositDir: data.depositDir,
+      depositDir: DATA[lang].depositDir,
       noteDirs: lang === "en" ? ["~/notes/vault"] : ["~/笔记/知识库"],
       dayStartHour: 4,
       language: lang,
       wording: params.get("words") || "打捞",
       wordings: ["打捞", "落库", "攒", "带走", "存档", "落袋", "归仓"],
     };
-    const engineInfo = () => ({ engine, engineModel: "", engines: [{ id: "claude-cli", available: true }, { id: "codex-cli", available: true }, { id: "openai", available: false, model: "" }] });
+    const engineInfo = () => ({
+      engine,
+      configuredEngine: demoSettings.engine,
+      neonModel,
+      engineModel: engine === "neon-cli" ? neonModel : "",
+      engines: [
+        { id: "neon-cli", available: true, model: neonModel },
+        { id: "claude-cli", available: true, model: "sonnet" },
+        { id: "codex-cli", available: true, model: "" },
+        { id: "openai", available: false, model: "" },
+      ],
+    });
 
-    const projectsState = JSON.parse(JSON.stringify(data.demoProjects));
+    const projectsByLang = {
+      zh: JSON.parse(JSON.stringify(DATA.zh.demoProjects)),
+      en: JSON.parse(JSON.stringify(DATA.en.demoProjects)),
+    };
+    const currentProjects = () => projectsByLang[lang];
     const projectSummary = (p) => ({
       id: p.id,
       name: p.name,
@@ -694,7 +723,7 @@
         return new Promise((resolve) => setTimeout(() => resolve({ month, todayKey: DAY, days }), 250));
       },
       rest: restStatus,
-      restRecap: () => Promise.resolve(rest.phase === "resting" ? data.recap : null),
+      restRecap: () => Promise.resolve(rest.phase === "resting" ? DATA[lang].recap : null),
       // Forty seconds by default so the whole break can be seen, or the user's slider choice when adjusted.
       restStart: () => (beginRest(0, rest.customFor ? Math.round((Number(rest.forMin) || 0.5) * 60000) : 40000), restStatus()),
       restSkip: () => endRest(false),
@@ -705,59 +734,96 @@
         Object.assign(rest, patch || {});
         return restStatus();
       },
-      setEngine: (id) => {
-        engine = id;
+      setEngine: (id, model) => {
+        engine = id === "auto" ? "neon-cli" : id === "neon" ? "neon-cli" : id;
+        if (engine === "neon-cli" && model) {
+          neonModel = model;
+          demoSettings.neonModel = model;
+        }
         return Promise.resolve(engineInfo());
       },
-      settings: () => Promise.resolve({ ...demoSettings, ...engineInfo() }),
-      saveSettings: (patch) => {
-        demoSettings = { ...demoSettings, ...patch, api: { ...demoSettings.api, ...(patch.api || {}), hasApiKey: Boolean(patch.api?.apiKey) || (demoSettings.api.hasApiKey && !patch.api?.clearApiKey) } };
-        if (patch.engine && patch.engine !== "auto") engine = patch.engine;
-        return Promise.resolve({ ...demoSettings, ...engineInfo() });
+      settings: () => Promise.resolve({ ...demoSettings, language: lang, ...engineInfo() }),
+      saveSettings: (patch = {}) => {
+        if (patch.language) {
+          const nextL = patch.language === "auto" ? (typeof navigator !== "undefined" && String(navigator.language).toLowerCase().startsWith("en") ? "en" : "zh") : patch.language;
+          if (nextL === "zh" || nextL === "en") {
+            lang = nextL;
+            try {
+              if (typeof window !== "undefined" && window.localStorage) window.localStorage.setItem("dotjar.demo.lang", lang);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (patch.neonModel) neonModel = patch.neonModel;
+        demoSettings = {
+          ...demoSettings,
+          ...patch,
+          neonModel,
+          depositDir: patch.depositDir || DATA[lang].depositDir,
+          api: { ...demoSettings.api, ...(patch.api || {}), hasApiKey: Boolean(patch.api?.apiKey) || (demoSettings.api.hasApiKey && !patch.api?.clearApiKey) },
+        };
+        if (patch.engine) engine = patch.engine === "auto" ? "neon-cli" : patch.engine;
+        const merged = { ...demoSettings, ...engineInfo() };
+        return Promise.resolve({ settings: merged, meta: { ...engineInfo(), wording: demoSettings.wording, language: lang } });
       },
-      projects: () => Promise.resolve({ projects: projectsState.map(projectSummary) }),
+      projects: () => Promise.resolve({ projects: currentProjects().map(projectSummary) }),
       projectDetail: (id) => {
-        const p = projectsState.find((x) => x.id === id) || projectsState[0];
+        const list = currentProjects();
+        const p = list.find((x) => x.id === id) || list[0];
         return Promise.resolve(p ? JSON.parse(JSON.stringify(p)) : null);
       },
       projectRetro: (id) =>
         new Promise((resolve) =>
           setTimeout(() => {
-            const p = projectsState.find((x) => x.id === id);
-            if (p && !p.retro && p.pendingRetro) p.retro = JSON.parse(JSON.stringify(p.pendingRetro));
-            if (p) p.turnsSinceRetro = 0;
-            resolve({ detail: p ? JSON.parse(JSON.stringify(p)) : null });
+            for (const l of ["zh", "en"]) {
+              const p = projectsByLang[l].find((x) => x.id === id);
+              if (p && !p.retro && p.pendingRetro) p.retro = JSON.parse(JSON.stringify(p.pendingRetro));
+              if (p) p.turnsSinceRetro = 0;
+            }
+            const cur = currentProjects().find((x) => x.id === id);
+            resolve({ detail: cur ? JSON.parse(JSON.stringify(cur)) : null });
           }, 1200)
         ),
       applyRulePatch: (projectId, patchId, edit = {}) => {
-        const p = projectsState.find((x) => x.id === projectId);
-        const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
-        if (patch) {
-          patch.targetFile = edit.targetFile || patch.targetFile;
-          if (edit.content != null) patch.content = edit.content;
-          patch.status = "applied";
-          patch.backupId = "demo-backup";
-          patch.targetPath = `${p.repoRoot}/${patch.targetFile}`;
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) {
+            patch.targetFile = edit.targetFile || patch.targetFile;
+            if (l === lang && edit.content != null) patch.content = edit.content;
+            patch.status = "applied";
+            patch.backupId = "demo-backup";
+            patch.targetPath = `${p.repoRoot}/${patch.targetFile}`;
+          }
         }
-        return Promise.resolve({ targetLabel: `${p?.label}/${patch?.targetFile || "CLAUDE.md"}`, detail: JSON.parse(JSON.stringify(p)) });
+        const cur = currentProjects().find((x) => x.id === projectId);
+        const curPatch = cur?.retro?.rulePatches?.find((r) => r.id === patchId);
+        return Promise.resolve({ targetLabel: `${cur?.label}/${curPatch?.targetFile || "CLAUDE.md"}`, detail: JSON.parse(JSON.stringify(cur)) });
       },
       undoRulePatch: (projectId, patchId) => {
-        const p = projectsState.find((x) => x.id === projectId);
-        const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
-        if (patch) {
-          patch.status = "open";
-          delete patch.backupId;
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) {
+            patch.status = "open";
+            delete patch.backupId;
+          }
         }
-        return Promise.resolve({ detail: JSON.parse(JSON.stringify(p)) });
+        const cur = currentProjects().find((x) => x.id === projectId);
+        return Promise.resolve({ detail: JSON.parse(JSON.stringify(cur)) });
       },
       skipRulePatch: (projectId, patchId) => {
-        const p = projectsState.find((x) => x.id === projectId);
-        const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
-        if (patch) patch.status = patch.status === "skipped" ? "open" : "skipped";
-        return Promise.resolve({ detail: JSON.parse(JSON.stringify(p)) });
+        for (const l of ["zh", "en"]) {
+          const p = projectsByLang[l].find((x) => x.id === projectId);
+          const patch = p?.retro?.rulePatches?.find((r) => r.id === patchId);
+          if (patch) patch.status = patch.status === "skipped" ? "open" : "skipped";
+        }
+        const cur = currentProjects().find((x) => x.id === projectId);
+        return Promise.resolve({ detail: JSON.parse(JSON.stringify(cur)) });
       },
       saveProjectRetro: (projectId, payload = {}) => {
-        const p = projectsState.find((x) => x.id === projectId);
+        const p = currentProjects().find((x) => x.id === projectId);
         if (p?.retro) {
           if (payload.title) p.retro.synthesis.title = payload.title;
           if (payload.markdown) p.retro.synthesis.markdown = payload.markdown;
@@ -768,7 +834,7 @@
             }
           }
           if (payload.archive) {
-            const label = payload.mode === "append-note" && payload.targetNoteFile ? payload.targetNoteFile : `${data.depositDir}/retro-${p.name}.md`;
+            const label = payload.mode === "append-note" && payload.targetNoteFile ? payload.targetNoteFile : `${DATA[lang].depositDir}/retro-${p.name}.md`;
             p.retro.savedFile = label;
             p.retro.savedFileLabel = label;
           }
@@ -785,11 +851,11 @@
               startedAt: Date.now() - 3600000,
               endedAt: Date.now() - 3578000,
               status: "succeeded",
-              engine: "claude-cli",
-              model: "claude-sonnet-4-6",
+              engine: "neon-cli",
+              model: neonModel,
               found: 4,
               usageComplete: true,
-              usage: { input: 14200, output: 1850, cached: 6400, total: 16050, estimatedUsd: 0.0521 },
+              usage: { input: 14200, output: 1850, cached: 6400, reasoning: 420, total: 16050, estimatedUsd: null },
             },
           ],
         }),
@@ -797,7 +863,7 @@
         new Promise((resolve) =>
           setTimeout(() => {
             distilledAt = Date.now();
-            resolve({ view: view(), found: items.filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
+            resolve({ view: view(), found: itemsByLang[lang].filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
           }, 2600)
         ),
       keep: (id) => set(id, "kept"),

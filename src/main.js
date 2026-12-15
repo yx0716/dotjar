@@ -334,7 +334,15 @@ function registerIpc() {
       }
     });
 
-  handle("dotjar:meta", () => ({ demo: DEMO, ...session.engine(), hotkey: cfg.hotkey, captureHotkey: cfg.captureHotkey, mac: isMac, wording: cfg.wording, language: lang }));
+  handle("dotjar:meta", () => ({
+    demo: DEMO,
+    ...session.engine(),
+    hotkey: session.config.hotkey,
+    captureHotkey: session.config.captureHotkey,
+    mac: isMac,
+    wording: session.config.wording,
+    language: flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : session.config.language,
+  }));
   const updates = require("./update/manager");
   handle("dotjar:update-status", () => updates.status());
   handle("dotjar:update-check", () => updates.check());
@@ -356,9 +364,15 @@ function registerIpc() {
   handle("dotjar:cancel-job", (id) => session.cancelJob(id));
   handle("dotjar:job-status", (id) => session.jobStatus(id));
   handle("dotjar:distilling", () => session.isDistilling());
-  handle("dotjar:set-engine", (id) => session.setEngine(id));
+  handle("dotjar:set-engine", (id, model) => session.setEngine(id, model));
   handle("dotjar:settings", () => session.settings());
-  handle("dotjar:save-settings", (patch) => session.saveSettings(patch));
+  handle("dotjar:save-settings", (patch) => {
+    const res = session.saveSettings(patch);
+    cfg = session.config;
+    lang = flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : config.resolveLanguage(cfg, app.getLocale());
+    T = words.copy(lang, cfg.wording);
+    return res;
+  });
   handle("dotjar:rest", () => session.rest.status());
   handle("dotjar:rest-recap", () => session.rest.recap());
   handle("dotjar:rest-start", () => session.rest.start());

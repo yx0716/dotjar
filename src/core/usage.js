@@ -14,6 +14,9 @@ function normalize(engine, raw, costUsd) {
     input = [uncached, cached, written].every((v) => v !== null) ? uncached + cached + written : null;
     output = count(u.output_tokens);
     reasoning = null;
+  } else if (engine === "neon-cli") {
+    input = count(u.input_tokens); output = count(u.output_tokens);
+    cached = count(u.cache_read_tokens); reasoning = count(u.thinking_tokens);
   } else if (engine === "codex-cli") {
     input = count(u.input_tokens); output = count(u.output_tokens);
     cached = count(u.cached_input_tokens); reasoning = count(u.reasoning_output_tokens);

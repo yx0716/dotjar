@@ -48,17 +48,32 @@
 
     function renderForm(s) {
       const body = dialog.querySelector(".settings-body");
+      const neonAvail = (s.engines || []).find((e) => e.id === "neon-cli")?.available;
       const claudeAvail = (s.engines || []).find((e) => e.id === "claude-cli")?.available;
       const codexAvail = (s.engines || []).find((e) => e.id === "codex-cli")?.available;
+      const neonModel = s.neonModel || "gemini-4-neon-high";
+      const neonPresets = [
+        ["gemini-4-neon-high", "Gemini 4 Neon (High · Default)"],
+        ["gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)"],
+        ["gemini-4-neon-medium", "Gemini 4 Neon (Medium)"],
+        ["gemini-4-neon-low", "Gemini 4 Neon (Low)"],
+      ];
+      if (!neonPresets.some(([id]) => id === neonModel)) neonPresets.unshift([neonModel, neonModel]);
       body.innerHTML = `
         <form class="settings-form">
-          <div class="sf-group">
+          <div class="sf-row">
             <label class="sf-label">${esc(say("提炼与复盘引擎", "Analysis engine"))}
               <select name="engine" class="sf-input">
-                <option value="auto"${s.engine === "auto" ? " selected" : ""}>${esc(say("自动选择（优先已安装的本机 CLI）", "Auto (first available CLI or API)"))}</option>
+                <option value="auto"${s.engine === "auto" ? " selected" : ""}>${esc(say("自动选择（默认优先 Neon）", "Auto (prefers Neon by default)"))}</option>
+                <option value="neon-cli"${s.engine === "neon-cli" ? " selected" : ""}>Neon · Gemini 4 ${neonAvail ? `✓ ${say("（默认推荐）", "(Recommended)")}` : say("（未检测到 agy）", "(agy not found)")}</option>
                 <option value="claude-cli"${s.engine === "claude-cli" ? " selected" : ""}>Claude CLI ${claudeAvail ? "✓" : say("（未检测到）", "(not found)")}</option>
                 <option value="codex-cli"${s.engine === "codex-cli" ? " selected" : ""}>Codex CLI ${codexAvail ? "✓" : say("（未检测到）", "(not found)")}</option>
                 <option value="openai"${s.engine === "openai" ? " selected" : ""}>${esc(say("OpenAI 兼容接口（方舟 / DeepSeek / 网关 / Ollama）", "OpenAI-compatible API"))}</option>
+              </select>
+            </label>
+            <label class="sf-label">${esc(say("Neon 模型档位 (agy --model)", "Neon model tier (agy --model)"))}
+              <select name="neonModel" class="sf-input">
+                ${neonPresets.map(([id, label]) => `<option value="${esc(id)}"${id === neonModel ? " selected" : ""}>${esc(label)}</option>`).join("")}
               </select>
             </label>
           </div>
@@ -147,6 +162,7 @@
             .filter(Boolean);
           const res = await api.saveSettings({
             engine: fd.get("engine"),
+            neonModel: fd.get("neonModel"),
             model: fd.get("model"),
             codexModel: fd.get("codexModel"),
             codexEffort: fd.get("codexEffort"),

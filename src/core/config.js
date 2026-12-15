@@ -23,11 +23,15 @@ const DEFAULTS = Object.freeze({
   // What keeping something is called throughout the app (Chinese only). One of the sets in
   // src/overlay/words.js, e.g. "打捞", "落库", "落袋", "归仓".
   wording: "打捞",
-  // Which engine goes through the day: "claude-cli" (a local `claude`),
-  // "codex-cli" (a local `codex`), or "openai" (any OpenAI-compatible
-  // endpoint, configured under `api`). "auto" takes the first of those this
-  // machine has. Also switchable from the interface.
+  // Which engine goes through the day: "neon-cli" (local Antigravity `agy`
+  // running Gemini 4 Neon — the default priority), "claude-cli" (local `claude`),
+  // "codex-cli" (local `codex`), or "openai" (any OpenAI-compatible endpoint).
+  // "auto" takes the first of those this machine has, starting with Neon.
   engine: "auto",
+  // For engine "neon-cli": Gemini 4 Neon model ID passed to `agy --model`
+  // and optional explicit binary path for `agy`.
+  neonModel: "gemini-4-neon-high",
+  agyPath: "",
   // For engine "codex-cli": model (empty = Codex's own default), how hard it
   // thinks, and where the CLI is if not on PATH.
   codexModel: "",
@@ -70,7 +74,8 @@ function load() {
   if (!Array.isArray(cfg.noteDirs)) cfg.noteDirs = [];
   cfg.api = { ...DEFAULTS.api, ...(cfg.api && typeof cfg.api === "object" ? cfg.api : {}) };
   cfg.rest = { ...DEFAULTS.rest, ...(cfg.rest && typeof cfg.rest === "object" ? cfg.rest : {}) };
-  if (!["auto", "claude-cli", "codex-cli", "openai"].includes(cfg.engine)) cfg.engine = "auto";
+  if (cfg.engine === "neon") cfg.engine = "neon-cli";
+  if (!["auto", "neon-cli", "claude-cli", "codex-cli", "openai"].includes(cfg.engine)) cfg.engine = "auto";
   if (instance.profile() !== "production") {
     instance.assertWrite(cfg.depositDir ? expandHome(cfg.depositDir) : path.join(dataDir(), "deposits"));
     if (instance.fixtures()) cfg.rest = { ...cfg.rest, enabled: false };

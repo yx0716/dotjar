@@ -12,7 +12,7 @@
 
 界面自己的大标题和题记用汇文明朝体，卡片标题、事项名和草稿正文用霞鹜文楷，按钮和标签用系统字体。两个字体都裁成了常用字的子集随项目带着，不用另外安装，也不联网。
 
-界面跟随系统的明暗。深色是深夜；浅色是石青色的底上几大块柔光：青绿、牛仔蓝、玫瑰和一点米黄：
+界面采用纯净的深空蓝宝石与午夜靛蓝同色系光学玻璃设计（支持顶部栏 `EN` / `ZH` 一键中英实时切换），深色模式为静谧午夜，浅色系统下为澄澈深蓝暮空：
 
 ![浅色](veil-dusk.png)
 
@@ -108,7 +108,7 @@ npx github:yx0716/dotjar demo
 | `L` | 打开星罐 |
 | `Esc` | 从卡片或列表回到「今天」；歇一歇时是跳过 |
 | `Y` | 在今天和昨天之间切换。更早的日子点左上角的日期，用日历选 |
-| `E` | 换一个来打捞：本机的 Claude、本机的 Codex、或你配置的接口 |
+| `E` | 按顺序快速切换可用分析引擎（也可点顶部栏引擎按钮选择 Neon 推理档位、Claude、Codex 或接口） |
 | `⌘V` / `Ctrl+V` | 把剪贴板里的文字存进今天的材料（在输入框或编辑器内保持正常粘贴） |
 
 ### 也可以铺成桌面上的一层毛玻璃（可选）
@@ -160,8 +160,9 @@ dotjar library
 
 ## 用哪个模型打捞
 
-三种可选。不用配置：装了 `claude` 就用它，没有就用 `codex`，都没有再看有没有配接口。机器上不止一个可用时，右上角点一下（或按 `E`）就能切换，选过之后记住你选的：
+四种可选，无需预先配置：**默认优先使用本机 Neon（`agy`）**，其次依次回退 `claude`、`codex` 或已配置的接口。点击顶部栏的引擎按钮即可打开选择面板（也可按 `E` 循环切换），选过之后自动记住：
 
+- **本机的 Neon（默认推荐）**：调用 Antigravity CLI `agy` 的无头 `stream-json` 沙箱模式（`--sandbox --disable-slash-commands`），支持在顶部栏或设置中选择 `High`（默认 `gemini-4-neon-high`）、`XHigh`、`Medium`、`Low` 四档推理强度，分析结束后自动清理临时会话记录，不污染你的日常 `agy` 对话列表。
 - **本机的 Claude**：调用 `claude` 命令，不给工具、不留会话记录。
 - **本机的 Codex**：调用 `codex exec`，只读、不联网搜索、不留会话记录。
 - **任意 OpenAI 兼容的接口**：公司的模型网关、豆包（火山方舟）、DeepSeek、本地的 Ollama。可以直接点击页面右上角**「设置」**可视化填写接口地址、模型名称与密钥（密钥以 `0600` 权限保存在本机，前端不回显明文），也可以编辑 `~/.dotjar/config.json`：
@@ -185,13 +186,14 @@ dotjar library
 
 | 键 | 含义 | 默认 |
 |---|---|---|
-| `language` | 界面语言：`zh`、`en`，或 `auto` 跟随系统。收下的笔记和星罐用同一种语言 | `auto` |
+| `language` | 界面与模型输出语言：`zh`、`en`，或 `auto` 跟随系统。顶部栏 `EN` / `ZH` 按钮可随时一键切换 | `auto` |
 | `wording` | 「留下」这件事叫什么。整套界面用词跟着换：`打捞`（收下 / 星罐）、`落库`（待落库 / 库存）、`落袋`（待落袋 / 口袋）、`归仓`（待归仓 / 谷仓）、`攒`（值得攒 / 家底）、`带走`（能带走 / 背包）、`存档`（待存档 / 档案） | `打捞` |
 | `rest` | 定时歇一歇：`{ "enabled": false, "everyMin": 50, "forMin": 5 }`。界面里也能改；这里可以填界面上没有的分钟数 | 关 |
 | `hotkey` | 落下 / 收起蒙版 | `Alt+Shift+S` |
 | `captureHotkey` | 把剪贴板存进今天的材料 | `Alt+Shift+C` |
 | `dayStartHour` | 一天从几点算起，凌晨的工作算前一天 | `4` |
-| `engine` | 谁来打捞：`auto`（装了哪个用哪个）、`claude-cli`、`codex-cli`、`openai`。界面里也能切 | `auto` |
+| `engine` | 谁来打捞：`auto`（默认优先 `neon-cli`，其次 `claude-cli`、`codex-cli`、`openai`）或显式指定引擎。顶部栏可一键切换 | `auto` |
+| `neonModel` / `agyPath` | 传给 `agy --model` 的 Neon 模型档位与可选自定义 `agy` 路径 | `gemini-4-neon-high` / 自动探测 |
 | `model` | 传给 `claude --model` | `sonnet` |
 | `codexModel` / `codexEffort` | 传给 Codex 的模型（留空用它自己的默认）和思考强度 | 空 / `low` |
 | `depositDir` | 笔记文件夹 | `~/.dotjar/deposits` |
@@ -262,7 +264,7 @@ npm run shot
 - `src/core/projects.js` 跨天项目聚合、纠偏回合保留、项目复盘提示词、规则补丁原子写回/撤销与知识库专题合并
 - `src/core/durable.js` 判断一个文件算不算长期留下的东西、算哪一类
 - `src/core/day.js` 汇总 agent 写下的文件，压缩出交给模型的单日材料
-- `src/core/distill.js` 单日打捞提示词与三种模型运行器（Claude CLI / Codex CLI / OpenAI 兼容流式接口）
+- `src/core/distill.js` 单日打捞提示词与四种流式模型运行器（Neon `agy` CLI / Claude CLI / Codex CLI / OpenAI 兼容接口）
 - `src/core/rest.js` 歇一歇的计时，和一段时间的回顾
 - `src/core/ledger.js` 台账与存档
 - `src/core/library.js` 星罐单文件网页生成

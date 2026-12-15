@@ -138,6 +138,13 @@ test("server serves modular overlay scripts, masks API keys in settings, and can
     const cancelIdle = await call("cancelJob");
     assert.equal(cancelIdle.ok, true);
     assert.equal(cancelIdle.value.cancelled, false);
+
+    // Language switch & Neon tier persistence over HTTP API
+    const langSwitch = await call("saveSettings", { language: "zh", engine: "neon-cli", neonModel: "gemini-4-neon-xhigh" });
+    assert.equal(langSwitch.ok, true);
+    assert.equal(langSwitch.value.meta.language, "zh");
+    assert.equal(langSwitch.value.meta.engine, "neon-cli");
+    assert.equal(langSwitch.value.settings.neonModel, "gemini-4-neon-xhigh");
   } finally {
     if (server) await new Promise((r) => server.close(r));
     if (prevHome === undefined) delete process.env.DOTJAR_HOME;
@@ -146,4 +153,28 @@ test("server serves modular overlay scripts, masks API keys in settings, and can
     else process.env.DOTJAR_TEST_ISOLATION = prevIsolation;
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("demo bridge defaults to Neon and switches zh/en at runtime while preserving decisions", async () => {
+  require("../src/overlay/demo-data");
+  const bridge = globalThis.DotjarDemo.createBridge({}, "zh");
+  const initialMeta = await bridge.meta();
+  assert.equal(initialMeta.language, "zh");
+  assert.equal(initialMeta.engine, "neon-cli");
+  assert.equal(initialMeta.neonModel, "gemini-4-neon-high");
+
+  await bridge.keep("demo-1");
+  const switched = await bridge.saveSettings({ language: "en" });
+  assert.equal(switched.meta.language, "en");
+
+  const enMeta = await bridge.meta();
+  const enToday = await bridge.today();
+  assert.equal(enMeta.language, "en");
+  const keptEn = enToday.kept.find((i) => i.id === "demo-1");
+  assert.ok(keptEn, "keeping a card in zh stays kept when toggled to en");
+  assert.ok(!/[\u4e00-\u9fff]/.test(keptEn.title), "en item title uses English copy");
+
+  const tier = await bridge.setEngine("neon-cli", "gemini-4-neon-xhigh");
+  assert.equal(tier.engine, "neon-cli");
+  assert.equal(tier.neonModel, "gemini-4-neon-xhigh");
 });

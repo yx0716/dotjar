@@ -23,6 +23,8 @@
     stage: $("stage"),
     status: $("status"),
     engine: $("pick-engine"),
+    enginePop: $("engine-pop"),
+    lang: $("toggle-lang"),
     settings: $("open-settings"),
     library: $("open-library"),
     close: $("put-away"),
@@ -34,10 +36,12 @@
   // A four-pointed star about the origin, one unit from centre to tip.
   const STAR = window.DotjarGalaxy.STAR;
   // The jar that kept stars go into, a net for going through the day, a moon
-  // for the rests, and a gear for preferences.
+  // for the rests, a spark for the analysis engine, a globe for language, and a gear for preferences.
   const JAR = `<svg class="ico" viewBox="0 0 20 22" aria-hidden="true"><rect x="5.2" y="1" width="9.6" height="3.2" rx="1.2"/><path d="M4.4 6.2h11.2c1.6 1 2.4 2.4 2.4 4.2v6.6a3.2 3.2 0 0 1-3.2 3.2H5.2A3.2 3.2 0 0 1 2 17v-6.6c0-1.8.8-3.2 2.4-4.2z"/><path class="in s1" d="M6.9 11.6l.55 1.45 1.45.55-1.45.55L6.9 15.6l-.55-1.45-1.45-.55 1.45-.55z"/><path class="in s2" d="M12.6 9l.45 1.15 1.15.45-1.15.45L12.6 12.2l-.45-1.15L11 10.6l1.15-.45z"/><path class="in s3" d="M11.4 14.4l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>`;
   const NET = `<svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.4" cy="7.4" r="5.6"/><path d="M11.5 11.5l5 5M2.6 5.4h9.6M2.6 9.4h9.6M5.4 2.4v10M9.4 2.4v10"/></svg>`;
   const MOON = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.4A7 7 0 0 1 7.6 4 7 7 0 1 0 16 12.4z"/></svg>`;
+  const SPARK = `<svg class="ico is-spark" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2l1.6 5.1 5.2 1.7-5.2 1.7L10 15.8l-1.6-5.1-5.2-1.7 5.2-1.7z"/><circle cx="15.8" cy="4.4" r="1" class="in s2"/></svg>`;
+  const GLOBE = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M2.9 10h14.2M10 2.8c2.1 2 3.2 4.4 3.2 7.2S12.1 15.2 10 17.2c-2.1-2-3.2-4.4-3.2-7.2S7.9 4.8 10 2.8z"/></svg>`;
   const GEAR = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.7"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/><circle cx="10" cy="10" r="5.6"/></svg>`;
 
   const params = new URLSearchParams(location.search);
@@ -53,7 +57,8 @@
   let T = window.DotjarWords.copy(params.get("lang") || navigator.language, params.get("words"));
   const state = {
     view: null,
-    meta: { engine: "claude-cli", engineModel: "", engines: [], hotkey: "Alt+Shift+S", captureHotkey: "Alt+Shift+C", mac: true },
+    meta: { engine: "neon-cli", neonModel: "gemini-4-neon-high", engineModel: "gemini-4-neon-high", engines: [], hotkey: "Alt+Shift+S", captureHotkey: "Alt+Shift+C", mac: true },
+    enginePop: false,
     phase: "loading", // loading | ready | distilling
     error: null,
     errorCode: "",
@@ -221,6 +226,18 @@
     const v = state.view;
     document.title = T.title;
     document.documentElement.lang = T.lang === "zh" ? "zh-CN" : "en";
+    const badgeEl = document.querySelector(".instance-badge");
+    if (badgeEl) {
+      if (!badgeEl.dataset.zhText) badgeEl.dataset.zhText = badgeEl.textContent || "";
+      badgeEl.textContent =
+        T.lang === "en"
+          ? badgeEl.dataset.zhText
+              .replace("开发版", "Dev")
+              .replace("安装验收", "Verify")
+              .replace("演示数据", "Demo data")
+              .replace("真实记录", "Live data")
+          : badgeEl.dataset.zhText;
+    }
     el.cal.setAttribute("aria-label", T.pickDay);
     el.restPop.setAttribute("aria-label", T.restSet);
     // The jar, with how many stars it holds by now.
@@ -230,6 +247,11 @@
     if (state.bumpJar) el.library.querySelector("b") && el.library.querySelector("b").classList.add("is-bumped");
     state.bumpJar = false;
     renderRestButton();
+    if (el.lang) {
+      el.lang.innerHTML = `${GLOBE}<span>${esc(T.langToggle)}</span>`;
+      el.lang.title = T.langHint;
+      el.lang.setAttribute("aria-label", T.langHint);
+    }
     if (el.settings) {
       const canSet = Boolean(api.settings && window.DotjarSettings);
       el.settings.hidden = !canSet;
@@ -238,14 +260,18 @@
         el.settings.title = T.openSettings;
       }
     }
-    // Offered only when there is a choice: more than one engine on this machine.
+    const allEngines = state.meta.engines || [];
     const choices = usableEngines();
-    el.engine.hidden = choices.length < 2;
-    if (choices.length > 1) {
-      const next = choices[(choices.findIndex((e) => e.id === state.meta.engine) + 1) % choices.length];
-      el.engine.innerHTML = `${esc(T.engineBtn(T.engineShort(state.meta.engine, state.meta.engineModel)))} <kbd>E</kbd>`;
-      el.engine.title = T.engineHint(T.engineShort(next.id, next.model));
+    el.engine.hidden = !allEngines.length;
+    if (allEngines.length) {
+      const next = choices.length > 1 ? choices[(choices.findIndex((e) => e.id === state.meta.engine) + 1) % choices.length] : state.meta;
+      const currentName = T.engineShort(state.meta.engine, state.meta.engineModel);
+      el.engine.innerHTML = `${SPARK}<span>${esc(T.engineBtn(currentName))}</span><i class="chev"></i>`;
+      el.engine.title = T.engineHint(T.engineShort(next.id || state.meta.engine, next.model || state.meta.engineModel));
+      el.engine.setAttribute("aria-expanded", String(Boolean(state.enginePop)));
+      el.engine.classList.toggle("is-neon", state.meta.engine === "neon-cli");
     }
+    renderEnginePop();
     el.close.innerHTML = `${esc(T.close)} <kbd>esc</kbd>`;
     el.close.hidden = ownSurface; // a tab is put away like any other tab
     renderDate(v);
@@ -416,7 +442,7 @@
       return lead(T.distilling, `<p class="lead-text">${esc(T.distillingText(engineInline()))}</p>${fishing()}${cancelBtn}`);
     }
     if (state.error && !readable) {
-      const needsConfig = ["NO_CLI", "NO_CODEX", "NO_API"].includes(state.errorCode) && api.settings && window.DotjarSettings;
+      const needsConfig = ["NO_CLI", "NO_NEON", "NO_CODEX", "NO_API"].includes(state.errorCode) && api.settings && window.DotjarSettings;
       return lead(
         T.distillFail,
         `<p class="lead-error">${esc(state.error)}</p><div class="card-foot"><button class="btn primary" type="button" data-act="distill">${esc(T.retry)} <kbd>↵</kbd></button>${
@@ -1114,6 +1140,7 @@
   }
 
   function closeRestPop() {
+    closeEnginePop();
     if (!rest.pop) return;
     rest.pop = false;
     rest.adjusting = false;
@@ -1554,15 +1581,104 @@
     return (state.meta.engines || []).filter((e) => e.available);
   }
 
+  function renderEnginePop() {
+    if (!el.enginePop) return;
+    const list = state.meta.engines || [];
+    el.enginePop.hidden = !state.enginePop || !list.length;
+    if (el.enginePop.hidden) return;
+    el.enginePop.setAttribute("aria-label", T.enginePickTitle);
+    const activeId = state.meta.engine;
+    const neonModel = state.meta.neonModel || "gemini-4-neon-high";
+    const tiers = [
+      ["gemini-4-neon-high", "High"],
+      ["gemini-4-neon-xhigh", "XHigh"],
+      ["gemini-4-neon-medium", "Medium"],
+      ["gemini-4-neon-low", "Low"],
+    ];
+    const rows = list
+      .map((e) => {
+        const metaDesc = {
+          "neon-cli": ["Neon", "Gemini 4 Neon · agy", true],
+          "claude-cli": ["Claude", "Claude Code CLI", false],
+          "codex-cli": ["Codex", "Codex CLI", false],
+          openai: [e.model ? T.engineShort("openai", e.model) : T.lang === "en" ? "OpenAI API" : "模型接口", "OpenAI-compatible HTTP", false],
+        };
+        const [title, sub, isDefault] = metaDesc[e.id] || [e.id, "", false];
+        const isActive = e.id === activeId;
+        const canConfigApi = e.id === "openai" && !e.available && api.settings && window.DotjarSettings;
+        const disabled = !e.available && !canConfigApi;
+        const badge = isDefault
+          ? `<em class="eng-tag">${esc(T.engineDefaultTag)}</em>`
+          : !e.available && !canConfigApi
+            ? `<em class="eng-tag is-off">${esc(T.engineNotFound)}</em>`
+            : "";
+        return `<button class="eng-option${isActive ? " is-on" : ""}" type="button" ${
+          canConfigApi ? 'data-eng-config="1"' : `data-eng-pick="${esc(e.id)}"`
+        } ${disabled ? "disabled" : ""} aria-pressed="${isActive}">
+          <span class="eng-main">
+            <span class="eng-title">${esc(title)} ${badge}</span>
+            <span class="eng-sub">${esc(canConfigApi ? T.engineConfigApi : e.model && e.id !== "neon-cli" ? `${sub} · ${e.model}` : sub)}</span>
+          </span>
+          <span class="eng-check" aria-hidden="true">${isActive ? "✓" : ""}</span>
+        </button>${
+          e.id === "neon-cli" && e.available
+            ? `<div class="eng-tiers" role="group" aria-label="${esc(T.neonTierLabel)}">
+                <span>${esc(T.neonTierLabel)}</span>
+                <div class="rest-presets">${tiers
+                  .map(([m, lbl]) => `<button type="button" data-neon-tier="${m}" aria-pressed="${activeId === "neon-cli" && neonModel === m}">${esc(lbl)}</button>`)
+                  .join("")}</div>
+              </div>`
+            : ""
+        }`;
+      })
+      .join("");
+    el.enginePop.innerHTML = `<h3>${esc(T.enginePickTitle)}</h3><div class="eng-list">${rows}</div>`;
+  }
+
+  function closeEnginePop() {
+    if (!state.enginePop) return;
+    state.enginePop = false;
+    renderEnginePop();
+    if (el.engine) el.engine.setAttribute("aria-expanded", "false");
+  }
+
+  async function selectEngine(id, model) {
+    if (state.phase === "distilling") return;
+    try {
+      state.meta = { ...state.meta, ...(await api.setEngine(id, model)) };
+      closeEnginePop();
+      render();
+      toast(T.engineSwitched(T.engineShort(state.meta.engine, state.meta.engineModel)));
+    } catch (err) {
+      toast(errorText(err));
+    }
+  }
+
   // Hand the going-through to the next engine this machine has.
   async function switchEngine() {
     const choices = usableEngines();
     if (choices.length < 2 || state.phase === "distilling") return;
     const next = choices[(choices.findIndex((e) => e.id === state.meta.engine) + 1) % choices.length];
+    await selectEngine(next.id);
+  }
+
+  async function toggleLanguage() {
+    const next = T.lang === "zh" ? "en" : "zh";
+    if (params.has("lang")) {
+      params.delete("lang");
+      try {
+        const q = params.toString();
+        history.replaceState(null, "", location.pathname + (q ? `?${q}` : "") + location.hash);
+      } catch {
+        // file:// or restricted history
+      }
+    }
     try {
-      state.meta = { ...state.meta, ...(await api.setEngine(next.id)) };
-      render();
-      toast(T.engineSwitched(T.engineShort(state.meta.engine, state.meta.engineModel)));
+      if (api.saveSettings) await api.saveSettings({ language: next });
+      state.meta = { ...state.meta, language: next };
+      lastDrawn = "";
+      await refresh();
+      if (projectsWorkbench) await projectsWorkbench.refresh();
     } catch (err) {
       toast(errorText(err));
     }
@@ -1667,9 +1783,12 @@
 
   el.close.addEventListener("click", () => api.hide());
   el.library.addEventListener("click", openLibrary);
+  if (el.lang) el.lang.addEventListener("click", toggleLanguage);
   if (el.settings) el.settings.addEventListener("click", openSettings);
   el.date.addEventListener("click", (e) => {
     e.stopPropagation();
+    closeRestPop();
+    closeEnginePop();
     if (state.cal.open) closeCal();
     else openCal();
   });
@@ -1677,14 +1796,16 @@
     e.stopPropagation();
     onCalClick(e);
   });
-  // A click anywhere else puts the calendar away, and the rest settings too.
+  // A click anywhere else puts the calendar away, and the popovers too.
   document.addEventListener("click", () => {
     closeCal();
     closeRestPop();
+    closeEnginePop();
   });
   el.restBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     closeCal();
+    closeEnginePop();
     rest.pop = !rest.pop;
     renderRestPop();
     renderRestButton();
@@ -1722,7 +1843,36 @@
     const go = e.target.closest("[data-rest]");
     if (go) restAct(go.dataset.rest);
   });
-  el.engine.addEventListener("click", switchEngine);
+  el.engine.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeCal();
+    if (rest.pop) {
+      rest.pop = false;
+      rest.adjusting = false;
+      renderRestPop();
+      renderRestButton();
+    }
+    state.enginePop = !state.enginePop;
+    renderEnginePop();
+    el.engine.setAttribute("aria-expanded", String(state.enginePop));
+  });
+  if (el.enginePop) {
+    el.enginePop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target.closest("[data-eng-config]")) {
+        closeEnginePop();
+        openSettings();
+        return;
+      }
+      const tier = e.target.closest("[data-neon-tier]");
+      if (tier) {
+        selectEngine("neon-cli", tier.dataset.neonTier);
+        return;
+      }
+      const pick = e.target.closest("[data-eng-pick]");
+      if (pick) selectEngine(pick.dataset.engPick);
+    });
+  }
 
   document.addEventListener("keydown", (e) => {
     // When a modal dialog is open, let the dialog own all keys.
@@ -1732,6 +1882,10 @@
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") restAct(rest.over ? "done" : "skip");
       else if (e.key === "Enter" && rest.over && !(document.activeElement && document.activeElement.tagName === "BUTTON")) restAct("done");
+      return;
+    }
+    if (state.enginePop) {
+      if (e.key === "Escape") closeEnginePop();
       return;
     }
     if (rest.pop) {

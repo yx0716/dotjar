@@ -61,7 +61,7 @@ dotjar retro dotjar --days 14 --save --apply-rules
 
 在本机读取 **Claude Code、Codex、Antigravity、Cursor、Gemini CLI、Qwen Code、opencode、OpenClaw、CodeBuddy** 等的本地对话记录，并在项目复盘时只读采集对应仓库的 `git log --stat` 与关键修复 diff。
 
-在任何材料发往模型之前，内置脱敏层（`src/core/redact.js`）会自动剥离 PEM 私钥、`sk-*` / `ghp_*` / `AKIA*` 令牌、Bearer 头、JWT、数据库连接串密码与 `.env` 密钥赋值。你可以在右上角**「设置」**面板直接可视化配置本机 `claude`、`codex` 或任意 OpenAI 兼容接口（密钥以 `0600` 权限仅存本机，永不回传前端明文），运行中的打捞或项目复盘随时可一键**取消**。
+在任何材料发往模型之前，内置脱敏层（`src/core/redact.js`）会自动剥离 PEM 私钥、`sk-*` / `ghp_*` / `AKIA*` 令牌、Bearer 头、JWT、数据库连接串密码与 `.env` 密钥赋值。分析引擎**默认优先使用本机 Neon（Antigravity CLI `agy`，默认档位 `gemini-4-neon-high`）**，顶部栏可一键弹出切换 **Neon（含 `High` / `XHigh` / `Medium` / `Low` 四档推理强度）、Claude CLI、Codex CLI 或任意 OpenAI 兼容接口**，并支持顶部栏**一键中英（`EN` / `ZH`）热切换**。也可以在右上角**「设置」**面板可视化配置接口与参数（密钥以 `0600` 权限仅存本机，永不回传前端明文），运行中的打捞或项目复盘随时可一键**取消**。
 
 ## 一边打捞，一边看 & 捕捞消耗
 

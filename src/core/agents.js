@@ -360,6 +360,7 @@ function createReaders(helpers) {
         continue;
       }
       if (!text.includes('"USER_EXPLICIT"')) continue; // skip subagent transcripts
+      if (text.includes("[dotjar-distill]") || text.includes("[dotjar-project-retro]")) continue; // skip dotjar's own headless runs
       const session = newSession("antigravity", id);
       session.title = antigravityTitle(agyRoot, id);
       for (const line of text.split(/\r?\n/)) {

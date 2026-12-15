@@ -393,20 +393,39 @@ function createSession(options = {}) {
     // Which engine goes through the day, and which others could.
     engine() {
       const engine = resolveEngine(cfg);
-      return { engine, engineModel: engine === "openai" ? cfg.api.model || "" : "", engines: engines(cfg) };
+      const engineModel =
+        engine === "neon-cli"
+          ? cfg.neonModel || "gemini-4-neon-high"
+          : engine === "openai"
+            ? cfg.api.model || ""
+            : "";
+      return { engine, configuredEngine: cfg.engine, neonModel: cfg.neonModel || "gemini-4-neon-high", engineModel, engines: engines(cfg) };
     },
 
-    setEngine(id) {
-      const choice = engines(cfg).find((e) => e.id === id);
+    setEngine(id, model) {
+      const target = id === "neon" ? "neon-cli" : id;
+      if (target === "auto") {
+        const patch = { engine: "auto" };
+        if (typeof model === "string" && model.trim()) patch.neonModel = model.trim();
+        cfg = config.save(patch);
+        return this.engine();
+      }
+      const choice = engines(cfg).find((e) => e.id === target);
       if (!choice) throw new Error("没有这个选项");
-      if (!choice.available) throw new Error(id === "openai" ? "模型接口还没配置" : `这台机器上没找到 ${id === "codex-cli" ? "codex" : "claude"} 命令`);
-      cfg = config.save({ engine: id });
+      if (!choice.available) {
+        const cmdName = target === "neon-cli" ? "agy" : target === "codex-cli" ? "codex" : "claude";
+        throw new Error(target === "openai" ? "模型接口还没配置" : `这台机器上没找到 ${cmdName} 命令`);
+      }
+      const patch = { engine: target };
+      if (target === "neon-cli" && typeof model === "string" && model.trim()) patch.neonModel = model.trim();
+      cfg = config.save(patch);
       return this.engine();
     },
 
     settings() {
       return {
         engine: cfg.engine,
+        neonModel: cfg.neonModel || "gemini-4-neon-high",
         model: cfg.model || "sonnet",
         codexModel: cfg.codexModel || "",
         codexEffort: cfg.codexEffort || "low",
@@ -430,9 +449,11 @@ function createSession(options = {}) {
       if (!patch || typeof patch !== "object") throw new Error("无效的设置项");
       const next = {};
       if ("engine" in patch) {
-        if (!["auto", "claude-cli", "codex-cli", "openai"].includes(patch.engine)) throw new Error("无效的模型引擎");
-        next.engine = patch.engine;
+        const eng = patch.engine === "neon" ? "neon-cli" : patch.engine;
+        if (!["auto", "neon-cli", "claude-cli", "codex-cli", "openai"].includes(eng)) throw new Error("无效的模型引擎");
+        next.engine = eng;
       }
+      if (typeof patch.neonModel === "string") next.neonModel = patch.neonModel.trim() || "gemini-4-neon-high";
       if (typeof patch.model === "string") next.model = patch.model.trim() || "sonnet";
       if (typeof patch.codexModel === "string") next.codexModel = patch.codexModel.trim();
       if ("codexEffort" in patch && ["low", "medium", "high"].includes(patch.codexEffort)) next.codexEffort = patch.codexEffort;

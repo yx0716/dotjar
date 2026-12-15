@@ -12,7 +12,7 @@ It doesn't replay what each conversation did. It first draws the day as a river 
 
 In Chinese, the interface's own titles are set in 汇文明朝体 (Huiwen-mincho) and what the day's work turned up in 霞鹜文楷 (LXGW WenKai); both travel with the project as cut-down fonts, so nothing has to be installed and nothing is loaded from the network. In English the system's faces are used.
 
-It follows the system's appearance. Dark is midnight. Light is a slate-blue ground with large soft fields of colour on it: aqua, denim blue, rose and a little cream.
+The interface uses a deep sapphire and midnight-indigo optical-glass palette (with a one-click `ZH` / `EN` language switch in the top bar): midnight in dark mode, and crisp sapphire twilight in light mode.
 
 ![Light](en/veil-dusk.png)
 
@@ -108,7 +108,7 @@ On a day with no conversations yet, the page offers the same made-up day.
 | `L` | Open the Jar |
 | `Esc` | From the cards or the list, back to Today; during a break, skip it |
 | `Y` | Switch between today and yesterday. For earlier days, click the date at the top left and pick from the calendar |
-| `E` | Switch who goes through the day: your local Claude, your local Codex, or your endpoint |
+| `E` | Cycle available engines (or click the top-bar engine pill to pick Neon tiers, Claude, Codex, or API) |
 | `⌘V` / `Ctrl+V` | Add the clipboard's text to today's material (normal paste inside inputs/editors) |
 
 ### Or lay it over the desktop as frosted glass (optional)
@@ -160,8 +160,9 @@ dotjar library
 
 ## Which model goes through the day
 
-Three choices, and nothing to set up: `claude` is used if it is installed, `codex` if not, and an endpoint if you have configured one and neither is there. When more than one is available, click at the top right (or press `E`) to switch; your choice is remembered:
+Four choices, with zero setup required: **Neon (`agy`) is used first by default** if installed, falling back to `claude`, `codex`, and any configured HTTP endpoint. Click the engine pill in the top bar to open the picker popover (or press `E` to cycle); your choice is remembered:
 
+- **Your local Neon (default)**: runs the Antigravity CLI (`agy`) in headless `stream-json` sandbox mode (`--sandbox --disable-slash-commands`), with four selectable reasoning tiers (`High` [`gemini-4-neon-high`, default], `XHigh`, `Medium`, `Low`) and automatic session cleanup so headless passes never clutter your conversation list.
 - **Your local Claude**: runs the `claude` command with no tools and no saved session.
 - **Your local Codex**: runs `codex exec`, read-only, no web search, no saved session.
 - **Any OpenAI-compatible endpoint**: a company gateway, DeepSeek, a local Ollama. Click **Settings** in the top bar to configure base URL, model ID and API key visually (stored locally with `0600` permissions and never returned in plaintext), or edit `~/.dotjar/config.json`:
@@ -185,13 +186,14 @@ All in `~/.dotjar/config.json`; restart to apply.
 
 | Key | Meaning | Default |
 |---|---|---|
-| `language` | Interface language: `zh`, `en`, or `auto` to follow the system. Kept notes and the Jar use the same one | `auto` |
+| `language` | Interface and output language: `zh`, `en`, or `auto` to follow the system. Also toggleable in one click via `ZH` / `EN` in the top bar | `auto` |
 | `wording` | Chinese only: what keeping is called across the interface (`打捞`, `落库`, `落袋`, `归仓`, `攒`, `带走`, `存档`) | `打捞` |
 | `rest` | Timed breaks: `{ "enabled": false, "everyMin": 50, "forMin": 5 }`. Also set from the interface; here it takes lengths the interface does not offer | off |
 | `hotkey` | Lower or lift the veil | `Alt+Shift+S` |
 | `captureHotkey` | Add the clipboard to today's material | `Alt+Shift+C` |
 | `dayStartHour` | The hour a day starts; work after midnight counts toward the day before | `4` |
-| `engine` | Who goes through the day: `auto` (whichever is installed), `claude-cli`, `codex-cli`, `openai`. Also switchable in the interface | `auto` |
+| `engine` | Who goes through the day: `auto` (prefers `neon-cli` first, then `claude-cli`, `codex-cli`, `openai`) or an explicit engine ID | `auto` |
+| `neonModel` / `agyPath` | Neon model tier passed to `agy --model` and optional explicit `agy` binary path | `gemini-4-neon-high` / auto-detected |
 | `model` | Passed to `claude --model` | `sonnet` |
 | `codexModel` / `codexEffort` | Model passed to Codex (empty uses its own default) and how hard it thinks | empty / `low` |
 | `depositDir` | The notes folder | `~/.dotjar/deposits` |
@@ -265,7 +267,7 @@ npm run shot
 - `src/core/projects.js` multi-day project folding, correction-turn retention, retro prompt, atomic rule patching/undo and knowledge-base note merging
 - `src/core/durable.js` decides whether a file is something kept for the long run, and what kind
 - `src/core/day.js` gathers what agents wrote and condenses daily material for the model
-- `src/core/distill.js` daily prompt and shared streaming model runners (Claude CLI / Codex CLI / OpenAI-compatible HTTP)
+- `src/core/distill.js` daily prompt and four shared streaming model runners (Neon `agy` CLI / Claude CLI / Codex CLI / OpenAI-compatible HTTP)
 - `src/core/rest.js` the timing of breaks, and the look back over a stretch of time
 - `src/core/ledger.js` the daily ledger and saving notes
 - `src/core/library.js` the self-contained Jar page

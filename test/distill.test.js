@@ -191,21 +191,100 @@ test("left to itself, the engine is whichever this machine has", () => {
   // Nothing on PATH, and a home with none of the usual install folders.
   process.env.PATH = dir + path.sep + "empty";
   try {
-    const none = { engine: "auto", claudePath: nowhere, codexPath: nowhere, api: {} };
+    const none = { engine: "auto", agyPath: nowhere, claudePath: nowhere, codexPath: nowhere, api: {} };
     const available = (cfg) => d.engines(cfg).filter((e) => e.available).map((e) => e.id);
     // Whatever this machine really has installed is found by its usual places; only what is configured can be controlled here.
     if (!available(none).length) {
-      assert.equal(d.resolveEngine(none), "claude-cli", "with nothing to use, it stays on the one whose error says what to install");
+      assert.equal(d.resolveEngine(none), "neon-cli", "with nothing to use, it defaults to Neon");
       assert.equal(d.resolveEngine({ ...none, codexPath: fake }), "codex-cli");
       assert.equal(d.resolveEngine({ ...none, api: { baseUrl: "https://x/v1", model: "m" } }), "openai");
     }
+    // When Neon (agy) is available alongside other CLIs, Neon takes #1 default priority.
+    const fakeAgy = path.join(dir, "agy");
+    fs.writeFileSync(fakeAgy, "#!/bin/sh\n", { mode: 0o755 });
+    assert.equal(d.resolveEngine({ ...none, agyPath: fakeAgy, claudePath: fake, codexPath: fake }), "neon-cli");
     // A choice that was made is kept, available or not.
+    assert.equal(d.resolveEngine({ ...none, engine: "neon" }), "neon-cli");
+    assert.equal(d.resolveEngine({ ...none, engine: "neon-cli" }), "neon-cli");
     assert.equal(d.resolveEngine({ ...none, engine: "openai" }), "openai");
     assert.equal(d.resolveEngine({ ...none, engine: "codex-cli" }), "codex-cli");
   } finally {
     process.env.PATH = pathWas;
     process.env.HOME = homeWas;
   }
+});
+
+test("Neon (agy CLI) streams headless stream-json turns and serves as default engine", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dotjar-fake-neon-"));
+  const fakeAgy = path.join(dir, "agy");
+  const seenArgs = path.join(dir, "args.txt");
+  const seenStdin = path.join(dir, "stdin.json");
+  fs.writeFileSync(
+    fakeAgy,
+    `#!/bin/sh
+if [ "$1" = "conversations" ]; then exit 0; fi
+echo "$@" > "${seenArgs}"
+cat > "${seenStdin}"
+printf '%s\\n' '{"event":"init","conversation_id":"conv-neon-1","init":{"model":"gemini-4-neon-xhigh"}}'
+printf '%s\\n' '{"event":"step_update","step_update":{"conversation_id":"conv-neon-1","step_type":"agent_response","text_delta":"{\\"items\\":[{\\"kind\\":\\"rule\\",","usage":{"input_tokens":120,"output_tokens":10,"cache_read_tokens":40,"thinking_tokens":4,"total_tokens":130}}}'
+printf '%s\\n' '{"event":"step_update","step_update":{"conversation_id":"conv-neon-1","step_type":"agent_response","text_delta":"\\"title\\":\\"默认走 Neon\\",\\"draft\\":\\"通过 agy 提炼\\"}],\\"tasks\\":[]}"}}'
+printf '%s\\n' '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-neon-1","duration_seconds":1.4,"response":"{\\"items\\":[{\\"kind\\":\\"rule\\",\\"title\\":\\"默认走 Neon\\",\\"draft\\":\\"通过 agy 提炼\\"}],\\"tasks\\":[]}","usage":{"input_tokens":120,"output_tokens":32,"cache_read_tokens":40,"thinking_tokens":8,"total_tokens":152}}}'
+`,
+    { mode: 0o755 }
+  );
+
+  const chunks = [];
+  const res = await d.runNeon({
+    agyPath: fakeAgy,
+    model: "gemini-4-neon-xhigh",
+    prompt: "今日对话摘要",
+    cwd: dir,
+    onText: (t) => chunks.push(t),
+  });
+  assert.equal(JSON.parse(res.text).items[0].title, "默认走 Neon");
+  assert.equal(res.model, "gemini-4-neon-xhigh");
+  assert.equal(chunks.length, 2);
+  assert.deepEqual(res.usage, {
+    source: "neon-cli",
+    input: 120,
+    output: 32,
+    cached: 40,
+    written: null,
+    reasoning: 8,
+    total: 152,
+    estimatedUsd: null,
+  });
+  const args = fs.readFileSync(seenArgs, "utf8").trim();
+  assert.equal(args, "--input-format stream-json --output-format stream-json --disable-slash-commands --sandbox --model gemini-4-neon-xhigh");
+  const payload = JSON.parse(fs.readFileSync(seenStdin, "utf8"));
+  assert.equal(payload.event, "user");
+  assert.match(payload.message.content, /今日对话摘要/);
+
+  const out = await d.distill({
+    config: { engine: "neon-cli", agyPath: fakeAgy, neonModel: "gemini-4-neon-xhigh" },
+    cwd: dir,
+    dayKey: "x",
+    digest: "y",
+    settled: [],
+    kept: [],
+    skipped: [],
+  });
+  assert.deepEqual(out.items.map((i) => i.title), ["默认走 Neon"]);
+
+  const errAgy = path.join(dir, "agy-err");
+  fs.writeFileSync(
+    errAgy,
+    `#!/bin/sh
+if [ "$1" = "conversations" ]; then exit 0; fi
+cat > /dev/null
+printf '%s\\n' '{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}'
+`,
+    { mode: 0o755 }
+  );
+  await assert.rejects(d.runNeon({ agyPath: errAgy, prompt: "p", cwd: dir }), /neon 报错：quota exceeded/);
 });
 
 test("Codex can go through the day in place of Claude", async () => {
@@ -239,7 +318,7 @@ printf '%s' '{"items":[{"kind":"rule","title":"先写回滚","draft":"正文"}],
   // The setting decides who is asked.
   const out = await d.distill({ config: { engine: "codex-cli", codexPath: fake }, cwd: dir, dayKey: "x", digest: "y", settled: [], kept: [], skipped: [] });
   assert.deepEqual(out.items.map((i) => i.title), ["先写回滚"]);
-  assert.deepEqual(d.engines({ api: {} }).map((e) => e.id), ["claude-cli", "codex-cli", "openai"]);
+  assert.deepEqual(d.engines({ api: {} }).map((e) => e.id), ["neon-cli", "claude-cli", "codex-cli", "openai"]);
 
   // A CLI that writes nothing is an error with its last complaint, not an empty result.
   const mute = path.join(dir, "mute");

@@ -420,29 +420,30 @@ const LIBRARY_CSS = `
 }
 :root {
   color-scheme: dark;
-  --sky-top: #04050e;
-  --sky-mid: #0a0e2b;
-  --sky-low: #160f35;
-  --veil: 6 7 22;
+  --sky-top: #030612;
+  --sky-mid: #070e23;
+  --sky-low: #0b1634;
+  --veil: 4 7 18;
   --washes:
-    radial-gradient(58% 48% at 10% 6%, rgb(96 74 224 / 0.26), transparent 72%), radial-gradient(46% 42% at 94% 16%, rgb(214 72 152 / 0.09), transparent 72%),
-    radial-gradient(56% 46% at 84% 100%, rgb(22 164 172 / 0.09), transparent 72%), radial-gradient(48% 40% at 6% 100%, rgb(122 84 224 / 0.1), transparent 72%);
-  --glass: rgb(17 19 46 / 0.7);
-  --ink: rgb(255 255 255 / 0.95);
-  --soft: rgb(228 232 255 / 0.7);
-  --faint: rgb(214 220 255 / 0.44);
-  --line: rgb(255 255 255 / 0.11);
-  --fill: rgb(255 255 255 / 0.075);
-  --fill-strong: rgb(255 255 255 / 0.15);
-  --glass-edge: rgb(255 255 255 / 0.15);
-  --glass-shadow: 0 44px 100px -28px rgb(0 0 0 / 0.75), 0 2px 8px rgb(0 0 0 / 0.35);
-  --solid: #fff;
-  --on-solid: #0b0d22;
-  --craft: #f4d566;
-  --strategy: #79d6cc;
-  --lesson: #8ea8f0;
-  --trap: #f29a9c;
-  --memory: #b7a9e6;
+    radial-gradient(64% 48% at 50% -4%, rgb(68 112 255 / 0.18), transparent 72%),
+    radial-gradient(46% 42% at 14% 18%, rgb(48 156 248 / 0.1), transparent 70%),
+    radial-gradient(50% 44% at 86% 86%, rgb(88 106 245 / 0.11), transparent 72%);
+  --glass: rgb(10 16 36 / 0.78);
+  --ink: #f6f8ff;
+  --soft: rgb(212 225 252 / 0.8);
+  --faint: rgb(180 198 240 / 0.52);
+  --line: rgb(176 204 255 / 0.12);
+  --fill: rgb(164 196 255 / 0.075);
+  --fill-strong: rgb(176 206 255 / 0.15);
+  --glass-edge: rgb(196 220 255 / 0.16);
+  --glass-shadow: 0 36px 90px -22px rgb(0 2 10 / 0.84), 0 4px 16px rgb(0 2 10 / 0.45);
+  --solid: #f8faff;
+  --on-solid: #080d20;
+  --craft: #ffd86b;
+  --strategy: #5eead4;
+  --lesson: #8ab4ff;
+  --trap: #fda4af;
+  --memory: #c4b5fd;
   --accent: var(--lesson);
   --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --round: ui-rounded, "SF Pro Rounded", var(--sans);
@@ -452,17 +453,17 @@ const LIBRARY_CSS = `
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --sky-top: #1a2440;
-    --sky-mid: #202c4a;
-    --sky-low: #253453;
-    --veil: 27 37 62;
-    --soft: rgb(230 236 246 / 0.76);
-    --faint: rgb(212 222 238 / 0.5);
+    --sky-top: #060b1d;
+    --sky-mid: #0b1533;
+    --sky-low: #102048;
+    --veil: 7 13 31;
+    --soft: rgb(220 232 255 / 0.84);
+    --faint: rgb(188 206 245 / 0.56);
     --washes:
-      radial-gradient(22% 14% at 11% 72%, rgb(150 222 220 / 0.32), transparent 70%), radial-gradient(20% 13% at 91% 62%, rgb(246 214 180 / 0.28), transparent 70%),
-      radial-gradient(46% 32% at 7% 74%, rgb(70 166 180 / 0.76), transparent 68%), radial-gradient(44% 30% at 95% 57%, rgb(208 124 146 / 0.56), transparent 68%),
-      radial-gradient(62% 34% at 46% 58%, rgb(58 98 160 / 0.78), transparent 70%);
-    --glass: rgb(24 34 60 / 0.76);
+      radial-gradient(66% 50% at 50% -6%, rgb(72 128 255 / 0.22), transparent 72%),
+      radial-gradient(48% 40% at 12% 24%, rgb(52 178 248 / 0.13), transparent 70%),
+      radial-gradient(52% 44% at 88% 82%, rgb(96 122 252 / 0.14), transparent 72%);
+    --glass: rgb(11 19 44 / 0.8);
   }
 }
 :lang(en){--hand:var(--sans);--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
@@ -524,9 +525,9 @@ h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spa
   content: "";
   position: absolute;
   inset: 0;
-  padding: 1.2px;
+  padding: 1px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgb(126 226 182 / 0.75), rgb(140 160 244 / 0.5) 30%, rgb(242 168 190 / 0.6) 58%, rgb(246 228 126 / 0.7) 82%, rgb(126 226 182 / 0.6));
+  background: linear-gradient(168deg, rgb(255 255 255 / 0.24), rgb(174 206 255 / 0.1) 42%, color-mix(in srgb, var(--k, var(--accent)) 28%, transparent));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;

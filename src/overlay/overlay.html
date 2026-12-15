@@ -21,11 +21,15 @@
       </div>
       <div class="tabs" id="tabs" role="tablist"></div>
       <div class="tools">
-        <button class="tool" id="pick-engine" type="button" hidden></button>
+        <div class="engine-tool">
+          <button class="tool" id="pick-engine" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button>
+          <div class="pop engine-pop" id="engine-pop" role="dialog" hidden></div>
+        </div>
         <div class="rest-tool">
           <button class="tool" id="rest-btn" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button>
           <div class="pop" id="rest-pop" role="dialog" hidden></div>
         </div>
+        <button class="tool lang-tool" id="toggle-lang" type="button"></button>
         <button class="tool" id="open-settings" type="button" aria-haspopup="dialog" hidden></button>
         <button class="tool jar" id="open-library" type="button"></button>
         <button class="tool" id="put-away" type="button"></button>

@@ -63,7 +63,7 @@
     cancelJob: (id) => call("cancelJob", id),
     jobStatus: (id) => call("jobStatus", id),
     distilling: () => call("distilling"),
-    setEngine: (id) => call("setEngine", id),
+    setEngine: (id, model) => call("setEngine", id, model),
     settings: () => call("settings"),
     saveSettings: (patch) => call("saveSettings", patch),
     restart: () => call("restart"),
