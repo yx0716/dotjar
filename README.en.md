@@ -74,13 +74,14 @@ Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM
 
 ## Installation & updates
 
-- **Latest features on `main` (Project Retrospective workbench, Neon default engine, bilingual toggle & visual overhaul)**: run `npx github:yx0716/dotjar` (or `npx github:yx0716/dotjar demo`) directly.
-- **macOS signed managed installation** (signed updates, graceful restarts and automatic rollback; currently tracks the latest tagged release `v0.4.3`, with `main` features shipping in the next tagged release):
+- **Quick tryout (without installing)**: run `npx github:yx0716/dotjar` (or `npx github:yx0716/dotjar demo`) directly.
+- **macOS signed managed installation** (signed updates, graceful restarts and automatic rollback; latest tagged release `v0.5.0`):
 
 ```bash
 # Use dotjar service uninstall for a login service, otherwise dotjar stop
-npx --yes github:yx0716/dotjar#v0.4.3 install-managed
+npx --yes github:yx0716/dotjar#v0.5.0 install-managed
 ```
+
 
 Add `~/.local/bin` to `PATH` and run `dotjar service install` if you want login startup. Check and install updates from **Updates** in the top bar or via `dotjar update check` / `dotjar update install`. Run `dotjar uninstall` to remove program files while keeping records and notes (`--purge` moves data to Trash too). See [installation & updates](docs/updates.md) and [macOS test installer](docs/macos-installer.md) (Chinese).
 

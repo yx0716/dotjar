@@ -74,13 +74,14 @@ npx github:yx0716/dotjar retro dotjar --days 14 --save --apply-rules
 
 ## 安装与版本更新
 
-- **体验最新 `main` 功能（含项目复盘工作台、Neon 引擎与新版界面）**：直接运行 `npx github:yx0716/dotjar`（或 `npx github:yx0716/dotjar demo`）。
-- **macOS 签名托管安装**（支持签名校验、平滑重启与异常自动回滚；当前最新稳定发布标签为 `v0.4.3`，新功能将在下一个正式 release 标签中同步）：
+- **快速试用（无需持久安装）**：直接运行 `npx github:yx0716/dotjar`（或 `npx github:yx0716/dotjar demo`）。
+- **macOS 签名托管安装**（支持签名校验、平滑重启与异常自动回滚；当前最新稳定发布标签为 `v0.5.0`）：
 
 ```bash
 # 登录自启的旧版先运行 dotjar service uninstall；普通后台服务用 dotjar stop
-npx --yes github:yx0716/dotjar#v0.4.3 install-managed
+npx --yes github:yx0716/dotjar#v0.5.0 install-managed
 ```
+
 
 把 `~/.local/bin` 加入 `PATH`，需要登录自启时运行 `dotjar service install`。之后可在页面右上角「更新」或通过 `dotjar update check` / `dotjar update install` 升级；不用时运行 `dotjar uninstall`（默认保留记录与笔记，`--purge` 一并移入废纸篓）。详见 [安装与更新](docs/updates.md) 与 [macOS 测试安装包说明](docs/macos-installer.md)。
 

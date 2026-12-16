@@ -71,7 +71,8 @@ npx github:yx0716/dotjar stop
 想以后在任意终端直接敲 `dotjar` 并支持页面内签名升级（macOS），安装托管版并把 `~/.local/bin` 加入 `PATH`：
 
 ```bash
-npx --yes github:yx0716/dotjar#v0.4.3 install-managed
+npx --yes github:yx0716/dotjar#v0.5.0 install-managed
+
 ```
 
 需要登录自启时（macOS），安装托管版后再运行：

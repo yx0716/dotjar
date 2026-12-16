@@ -71,7 +71,8 @@ npx github:yx0716/dotjar stop
 To have a plain `dotjar` command with signed in-app updates (macOS), install the managed copy and add `~/.local/bin` to `PATH`:
 
 ```bash
-npx --yes github:yx0716/dotjar#v0.4.3 install-managed
+npx --yes github:yx0716/dotjar#v0.5.0 install-managed
+
 ```
 
 To start automatically at login (macOS), install the managed copy above, then run:
