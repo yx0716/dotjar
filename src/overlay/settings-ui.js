@@ -135,8 +135,26 @@
             </label>
             <label class="sf-label">${esc(say("中文界面词组", "Chinese wording"))}
               <select name="wording" class="sf-input">
-                ${(s.wordings || ["打捞"]).map((w) => `<option value="${esc(w)}"${w === s.wording ? " selected" : ""}>${esc(w)}</option>`).join("")}
+                ${(s.wordings || ["提炼"]).map((w) => `<option value="${esc(w)}"${w === s.wording ? " selected" : ""}>${esc(w)}</option>`).join("")}
               </select>
+            </label>
+          </div>
+
+          <div class="sf-row">
+            <label class="sf-label">${esc(say("阅读字体", "Reading font"))}
+              <select name="fontFamily" class="sf-input">
+                ${[
+                  ["sans", say("清晰黑体", "System Sans")],
+                  ["kai", say("霞鹜文楷", "WenKai Script")],
+                  ["serif", say("书卷宋体", "Editorial Serif")],
+                  ["mono", say("极客等宽", "Code Mono")],
+                ]
+                  .map(([val, lbl]) => `<option value="${val}"${(s.fontFamily || "sans") === val ? " selected" : ""}>${esc(lbl)}</option>`)
+                  .join("")}
+              </select>
+            </label>
+            <label class="sf-label">${esc(say("字号大小（85%–135%）", "Text size (85%–135%)"))}
+              <input name="fontScale" class="sf-input" type="number" min="85" max="135" step="5" value="${Number(s.fontScale ?? 100)}">
             </label>
           </div>
 
@@ -178,6 +196,8 @@
             dayStartHour: Number(fd.get("dayStartHour")),
             language: fd.get("language"),
             wording: fd.get("wording"),
+            fontFamily: fd.get("fontFamily"),
+            fontScale: Number(fd.get("fontScale")),
           });
           close();
           if (options.onSaved) options.onSaved(res);

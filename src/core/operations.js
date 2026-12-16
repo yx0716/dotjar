@@ -70,7 +70,7 @@ function acquireModelLock(kind = "distill", target = "") {
   const file = modelLockFile();
   const existing = read(file);
   if (existing && Number.isInteger(existing.pid) && existing.pid > 0 && alive(existing.pid)) {
-    const err = new Error("另一个捕捞或项目复盘任务正在运行，请等待完成或先取消它");
+    const err = new Error("另一个提炼或项目复盘任务正在运行，请等待完成或先取消它");
     err.code = "MODEL_BUSY";
     throw err;
   }

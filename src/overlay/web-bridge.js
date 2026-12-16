@@ -74,9 +74,15 @@
     restSnooze: () => call("restSnooze"),
     restDone: () => call("restDone"),
     setRest: (patch) => call("setRest", patch),
-    keep: (id) => call("keep", id),
-    skip: (id) => call("skip", id),
+    keep: (id, edits) => call("keep", id, edits),
+    rateItem: (id, rating) => call("rateItem", id, rating),
+    skip: (id, reason) => call("skip", id, reason),
     reopen: (id) => call("reopen", id),
+    decideTerm: (entryOrId, status) => call("decideTerm", entryOrId, status),
+    removeLexiconTerm: (id) => call("removeLexiconTerm", id),
+    restoreLexiconTerm: (snapshot) => call("restoreLexiconTerm", snapshot),
+    taste: () => call("taste"),
+    saveTaste: (patch) => call("saveTaste", patch),
     copy: (text) => navigator.clipboard.writeText(text),
     // The browser owns the clipboard here, so the page reads it and hands the text over.
     paste: async () => {

@@ -11,6 +11,7 @@ const { pathToFileURL } = require("url");
 
 const config = require("./config");
 const ledger = require("./ledger");
+const taste = require("./taste");
 const markdown = require("../overlay/markdown");
 const words = require("../overlay/words");
 
@@ -78,7 +79,7 @@ function parseNote(file, text, stat) {
     kind: KINDS.includes(meta.kind) ? meta.kind : "note",
     day: created,
     projects: Array.isArray(meta.projects) ? meta.projects : [],
-    html: markdown.render(rest.trim()),
+    html: markdown.renderCard(rest.trim(), { payoff, lang: /[\u4e00-\u9fff]/.test(rest) ? "zh" : "en" }),
     mtime: stat.mtimeMs,
   };
 }
@@ -245,12 +246,26 @@ function collect(cfg, language) {
   }
   const days = [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
   for (const d of days) d.notes.sort((a, b) => b.mtime - a.mtime);
+  const lexicon = taste.keptLexicon();
+  const byDomain = new Map();
+  for (const entry of lexicon) {
+    const dom = entry.domain || "General";
+    if (!byDomain.has(dom)) byDomain.set(dom, []);
+    byDomain.get(dom).push(entry);
+  }
+  const lexiconDomains = [...byDomain.entries()]
+    .map(([domain, terms]) => ({ domain, terms }))
+    .sort((a, b) => b.terms.length - a.terms.length || a.domain.localeCompare(b.domain, "zh-Hans-CN"));
   return {
     days,
     notes: notes.length,
     pointers: days.reduce((n, d) => n + d.pointers.length, 0),
+    lexicon,
+    lexiconDomains,
     depositDir: config.tildify(config.depositDir(cfg)),
     wording: cfg.wording,
+    fontFamily: cfg.fontFamily || "sans",
+    fontScale: cfg.fontScale || 100,
     language: language || config.resolveLanguage(cfg),
   };
 }
@@ -326,6 +341,49 @@ function renderPointer(p, T, anchorId) {
       </article>`;
 }
 
+function renderLexiconTerm(entry, T) {
+  const colon = T.lang === "zh" ? "：" : ": ";
+  const from = entry.projects && entry.projects.length ? `<span>${esc(T.from(entry.projects))}</span>` : "";
+  const bodyParts = [];
+  if (entry.bridge) bodyParts.push(`<p><strong>${esc(T.lexiconBridge)}</strong>${colon}${esc(entry.bridge)}</p>`);
+  if (entry.promptHandle) bodyParts.push(`<p><strong>${esc(T.lexiconHandle)}</strong>${colon}</p><blockquote><p>${esc(entry.promptHandle)}</p></blockquote>`);
+  return `
+      <article class="item note lex-item" id="lex-${esc(entry.id)}" data-item-type="lexicon" data-domain="${esc(entry.domain)}" data-by="you">
+        <details>
+          <summary>
+            <i class="dot is-lex"></i>
+            <span class="t">${esc(entry.term)}${entry.en && entry.en !== entry.term ? ` <em class="lex-en">${esc(entry.en)}</em>` : ""}</span>
+            ${entry.contrast ? `<span class="p">${esc(T.lexiconContrast)}${colon}${esc(entry.contrast)}</span>` : ""}
+          </summary>
+          <div class="md">${bodyParts.join("")}</div>
+          <p class="src">
+            <span>${esc(entry.domain)}</span>
+            ${entry.day ? `<span>${esc(entry.day)}</span>` : ""}
+            ${from}
+            <button class="rm-lex" type="button" data-term-id="${esc(entry.id)}" hidden>${esc(T.libTermRemove)}</button>
+          </p>
+        </details>
+      </article>`;
+}
+
+function renderLexiconSection(model, T) {
+  const domains = model.lexiconDomains || [];
+  if (!domains.length) return "";
+  return `
+    <section class="lex-section">
+      <h2 class="lex-heading">${esc(T.libLexiconTitle)}</h2>
+      ${domains
+        .map(
+          (g) => `
+      <div class="lex-domain">
+        <h3 class="lex-domain-title">${esc(g.domain)}<span>${esc(T.libLexiconDomainCount(g.terms.length))}</span></h3>
+        ${g.terms.map((t) => renderLexiconTerm(t, T)).join("")}
+      </div>`
+        )
+        .join("")}
+    </section>`;
+}
+
 function renderPage(model, now = new Date()) {
   // Every word on the page, in the language and wording in use.
   const T = words.copy(model.language, model.wording);
@@ -334,6 +392,8 @@ function renderPage(model, now = new Date()) {
   const stamp = T.libUpdated(today, `${pad(now.getHours())}:${pad(now.getMinutes())}`);
   const totals = Object.fromEntries(KINDS.map((k) => [k, 0]));
   for (const d of model.days) for (const x of [...d.notes, ...d.pointers]) totals[x.kind]++;
+  const lexList = model.lexicon || [];
+  const lexDomains = model.lexiconDomains || [];
 
   const usedIds = new Set();
   for (const d of model.days) for (const n of d.notes) usedIds.add(markdown.anchorFor(n.file));
@@ -366,6 +426,23 @@ function renderPage(model, now = new Date()) {
   const chips = KINDS.filter((k) => totals[k])
     .map((k) => `<button class="chip" type="button" data-kind="${k}" aria-pressed="false"><i class="dot"></i>${esc(T.kinds[k])}<b>${totals[k]}</b></button>`)
     .join("");
+  const lexChip = lexList.length
+    ? `<button class="chip" type="button" data-lexicon="1" aria-pressed="false"><i class="dot is-lex"></i>${esc(T.libLexiconChip)}<b>${lexList.length}</b></button>`
+    : "";
+  const lexHtml = renderLexiconSection({ ...model, lexiconDomains: lexDomains }, T);
+  const lexSum = lexList.length ? `${gap}${esc(T.libLexiconSum(lexList.length, lexDomains.length))}` : "";
+
+  const fontAttr = ["sans", "kai", "serif", "mono"].includes(model.fontFamily) ? model.fontFamily : "sans";
+  const scaleNum = Math.max(85, Math.min(135, Math.round(Number(model.fontScale) || 100)));
+  const scaleCss = (scaleNum / 100).toFixed(3);
+  const fontOpts = [
+    ["sans", T.fontFamilyOptions?.sans || (T.lang === "zh" ? "清晰黑体" : "System Sans")],
+    ["kai", T.fontFamilyOptions?.kai || (T.lang === "zh" ? "霞鹜文楷" : "Editorial Kai")],
+    ["serif", T.fontFamilyOptions?.serif || (T.lang === "zh" ? "书卷宋体" : "Book Serif")],
+    ["mono", T.fontFamilyOptions?.mono || (T.lang === "zh" ? "极客等宽" : "Monospace")],
+  ]
+    .map(([id, lbl]) => `<option value="${id}"${id === fontAttr ? " selected" : ""}>${esc(lbl)}</option>`)
+    .join("");
 
   return `<!doctype html>
 <html lang="${T.lang === "zh" ? "zh-CN" : "en"}">
@@ -375,18 +452,25 @@ function renderPage(model, now = new Date()) {
 <title>${esc(T.library)}</title>
 <style>${LIBRARY_CSS}</style>
 </head>
-<body data-removed="${esc(T.libRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
+<body data-font="${fontAttr}" data-scale="${scaleNum}" style="--font-scale:${scaleCss}" data-removed="${esc(T.libRemoved)}" data-term-removed="${esc(T.libTermRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
 <header class="top">
   <h1>${esc(T.library)}</h1>
-  <p class="sum">${esc(T.libSummary(model.notes, model.pointers))}${gap}${esc(stamp)}</p>
+  <p class="sum">${esc(T.libSummary(model.notes, model.pointers))}${lexSum}${gap}${esc(stamp)}</p>
   ${renderChart(model, today, T)}
 </header>
 <nav class="bar">
   <input id="q" type="search" aria-label="${esc(T.libSearch)}" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
-  <div class="chips">${chips}<button class="chip" type="button" data-by="you" aria-pressed="false">${esc(T.onlyMine)}</button></div>
+  <div class="chips">${lexChip}${chips}<button class="chip" type="button" data-by="you" aria-pressed="false">${esc(T.onlyMine)}</button></div>
+  <div class="type-ctrl" aria-label="${esc(T.fontBtn || "Aa")}">
+    <select id="lib-font" aria-label="${esc(T.fontFamilyLabel || "Font")}">${fontOpts}</select>
+    <button type="button" data-scale-step="-5" aria-label="A-">A-</button>
+    <button type="button" id="lib-scale" data-scale-reset="100">${scaleNum}%</button>
+    <button type="button" data-scale-step="5" aria-label="A+">A+</button>
+  </div>
 </nav>
 <main>
-  ${model.days.length ? days : empty}
+  ${lexHtml}
+  ${model.days.length ? days : lexList.length ? "" : empty}
   <p class="none" hidden>${esc(T.libNone)}</p>
 </main>
 <footer>${esc(T.libFooter(model.depositDir, T.library))}</footer>
@@ -448,9 +532,16 @@ const LIBRARY_CSS = `
   --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --round: ui-rounded, "SF Pro Rounded", var(--sans);
   --hand: "dotjar Kai", "Kaiti SC", "STKaiti", var(--sans);
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, var(--sans);
+  --reading-font: var(--sans);
+  --font-scale: 1;
   --display: "dotjar Ming", var(--hand);
-  --star: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  --star: polygon(50% 4%, 88% 50%, 50% 96%, 12% 50%);
 }
+[data-font="kai"]{--reading-font:var(--hand)}
+[data-font="serif"]{--reading-font:var(--serif)}
+[data-font="mono"]{--reading-font:var(--mono)}
 @media (prefers-color-scheme: light) {
   :root {
     --sky-top: #060b1d;
@@ -496,7 +587,12 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
   radial-gradient(1.1px 1.1px at 98% 38%, rgb(255 255 255 / 0.4), transparent 100%),
   var(--washes),
   linear-gradient(to bottom,var(--sky-top),var(--sky-mid) 56%,var(--sky-low))}
-body{isolation:isolate;margin:0 auto;max-width:860px;padding:72px 28px 96px;color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+body{isolation:isolate;margin:0 auto;max-width:900px;padding:72px 28px 96px;color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+.type-ctrl{display:inline-flex;align-items:center;gap:4px;margin-left:auto;padding:4px 7px;border:1px solid var(--line);border-radius:999px;background:var(--glass);font-size:12.5px;color:var(--soft)}
+.type-ctrl select{padding:2px 6px;border:0;border-radius:999px;background:transparent;color:var(--ink);font:500 12.5px/1.4 var(--sans);cursor:pointer}
+.type-ctrl select option{background:#0b1430;color:var(--ink)}
+.type-ctrl button{padding:2px 7px;border:0;border-radius:999px;background:transparent;color:var(--soft);font:600 12px/1.4 var(--round);cursor:pointer}
+.type-ctrl button:hover{background:var(--fill-strong);color:var(--ink)}
 [data-kind=craft],[data-kind=rule]{--k:var(--craft)}[data-kind=strategy],[data-kind=skill]{--k:var(--strategy)}[data-kind=lesson],[data-kind=note]{--k:var(--lesson)}[data-kind=trap]{--k:var(--trap)}[data-kind=memory]{--k:var(--memory)}
 h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spacing:.02em;line-height:1.1}
 .sum{margin:14px 0 0;color:var(--soft)}
@@ -516,6 +612,15 @@ h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spa
 .chip[aria-pressed=true]{background:var(--solid);border-color:transparent;color:var(--on-solid)}
 .chip[aria-pressed=true] b{color:inherit;opacity:.6}
 .dot{flex:none;width:12px;height:12px;background:var(--k);clip-path:var(--star)}
+.dot.is-lex,.lex-item{--k:#38bdf8}
+.lex-en{font-style:normal;font-size:calc(15.5px * var(--font-scale,1));font-weight:400;color:var(--faint);margin-left:6px}
+.lex-section{margin-top:44px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.lex-heading{margin:0 0 18px;font-size:calc(20px * var(--font-scale,1));font-weight:600;color:var(--ink);letter-spacing:.02em}
+.lex-domain{margin:18px 0 24px}
+.lex-domain-title{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;font-size:calc(15.5px * var(--font-scale,1));font-weight:600;color:var(--strategy)}
+.lex-domain-title span{font-weight:400;font-size:calc(13.5px * var(--font-scale,1));color:var(--faint)}
+.rm-lex{margin-left:auto;padding:0;border:0;background:none;color:var(--faint);font:inherit;font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.rm-lex:hover{color:var(--trap)}
 .day{margin-top:44px}
 .day h2{display:flex;align-items:baseline;gap:10px;margin:0 0 10px;font-family:var(--display);font-size:15px;font-weight:400;color:var(--soft)}
 .day h2 span{color:var(--faint)}
@@ -536,9 +641,34 @@ h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spa
 summary{display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:12px;align-items:baseline;padding:16px 20px;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 summary .dot{align-self:start;margin-top:.5em}
-.t,.p,.md{font-family:var(--hand);overflow-wrap:anywhere}
-.t{font-size:18.5px;font-weight:500;line-height:1.45;letter-spacing:-.005em}
-.p{grid-column:2;margin-top:2px;font-size:14px;color:var(--soft)}
+.t,.p,.md{font-family:var(--reading-font,var(--sans));overflow-wrap:anywhere}
+.t{font-size:calc(20px * var(--font-scale,1));font-weight:600;line-height:1.45;letter-spacing:-.01em}
+.p{grid-column:2;margin-top:5px;font-size:calc(15.5px * var(--font-scale,1));line-height:1.55;color:var(--soft)}
+.card-structured{display:flex;flex-direction:column;gap:12px}
+.card-sec{padding:14px 18px;border-radius:14px;background:rgb(164 196 255 / 0.045);border:1px solid var(--line)}
+.card-sec.is-action{background:color-mix(in srgb,var(--k,var(--accent)) 6%,rgb(8 14 32 / 0.55));border-color:color-mix(in srgb,var(--k,var(--accent)) 26%,var(--line))}
+.card-sec .sec-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.sec-tag{font-size:calc(14px * var(--font-scale,1));font-weight:600;letter-spacing:.02em;color:var(--k,var(--accent))}
+.sec-copy{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:rgb(255 255 255 / 0.05);font:500 12.5px/1.4 var(--sans);color:var(--soft);cursor:pointer}
+.sec-copy:hover{background:var(--fill-strong);color:var(--ink)}
+.card-sec .sec-body>:first-child{margin-top:0}.card-sec .sec-body>:last-child{margin-bottom:0}
+.card-sec.is-boundary{display:flex;align-items:baseline;gap:12px;padding:11px 16px;font-size:calc(15.5px * var(--font-scale,1));color:var(--soft)}
+.card-sec.is-boundary .sec-tag{flex:none;padding:2px 8px;border-radius:6px;background:rgb(255 255 255 / 0.06);font-size:calc(13px * var(--font-scale,1));color:var(--faint)}
+.card-sec.is-boundary .sec-body p{margin:0}
+.md ol.step-list{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.step-row{display:flex;align-items:flex-start;gap:11px;margin:0;line-height:1.65}
+.step-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:23px;height:23px;margin-top:2px;border-radius:7px;background:color-mix(in srgb,var(--k,var(--accent)) 18%,transparent);font:700 calc(12.5px * var(--font-scale,1))/1 var(--round);color:var(--k,var(--ink))}
+.step-lead,.step-text>strong:first-child{font-weight:600;color:var(--ink)}.step-rest{color:var(--soft)}
+.chain-flow{padding:10px 14px;border-radius:11px;background:rgb(4 7 18 / 0.48);border:1px solid var(--line);font-size:calc(16px * var(--font-scale,1))}
+.chain-arr{margin:0 4px;font-weight:600;color:var(--k,var(--accent))}
+.card-episode{border-radius:12px;border:1px solid var(--line);background:rgb(4 8 20 / 0.36);font-size:calc(15px * var(--font-scale,1));color:var(--soft)}
+.card-episode summary{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none}
+.card-episode .ep-tag{font-weight:600;color:var(--soft)}
+.card-episode .ep-warn{padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--trap) 20%,transparent);font-size:calc(12.5px * var(--font-scale,1));font-weight:600;color:var(--trap)}
+.card-episode .ep-preview{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--faint)}
+.card-episode[open] .ep-preview{display:none}
+.card-episode .ep-body{padding:8px 16px 14px;border-top:1px solid var(--line);line-height:1.72}
+.card-episode .ep-label{display:inline-block;margin-bottom:3px;font-size:calc(13px * var(--font-scale,1));font-weight:600;color:var(--faint)}
 .by-agent .dot{clip-path:none;width:9px;height:9px;margin:.62em 1.5px 0;border-radius:50%;background:transparent;box-shadow:inset 0 0 0 2px var(--k)}
 .note summary:hover{background:var(--fill);border-radius:20px}
 .note details[open] summary:hover{border-radius:20px 20px 0 0}
@@ -549,22 +679,23 @@ summary .dot{align-self:start;margin-top:.5em}
 @keyframes leave{to{opacity:0;transform:translateX(-24px)}}
 .snack{position:fixed;left:50%;bottom:28px;z-index:4;display:flex;align-items:center;gap:16px;padding:12px 18px;border-radius:999px;max-width:calc(100% - 36px);width:max-content;background:var(--glass);color:var(--ink);backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);font-size:14.5px;transform:translateX(-50%);box-shadow:var(--glass-shadow),inset 0 0 0 1px var(--glass-edge)}
 .snack button{flex:none;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.md{padding:4px 20px 0 43px;max-width:44em;line-height:1.85}
+.md{padding:6px 24px 4px 44px;max-width:52em;font-size:calc(17px * var(--font-scale,1));line-height:1.78}
 .md p,.md ul,.md ol,.md pre,.md blockquote{margin:0 0 .9em}
-.md h4{margin:1.2em 0 .4em;font-size:16px}
+.md h4{margin:1.2em 0 .4em;font-size:calc(18px * var(--font-scale,1))}
 .md ul,.md ol{padding-left:1.4em}
 .md code{padding:1px 6px;border-radius:6px;background:var(--fill);font:.88em ui-monospace,"SF Mono",Menlo,monospace}
 .md pre{padding:12px 14px;border-radius:12px;background:var(--fill);overflow-x:auto}
 .md pre code{padding:0;background:none}
-.md strong{font-weight:500;color:var(--k,var(--ink))}
+.md strong{font-weight:600;color:var(--ink)}
+[data-font="kai"] .md strong{color:color-mix(in srgb,var(--k,var(--ink)) 40%,var(--ink))}
 .md .wikilink{padding:0 5px;border-radius:5px;background:var(--fill);color:var(--k,var(--lesson))}
-.md blockquote{padding:10px 16px;border-left:3px solid var(--k,var(--line));border-radius:0 12px 12px 0;background:color-mix(in srgb,var(--k,transparent) 9%,transparent);color:var(--ink)}
+.md blockquote{padding:12px 18px;border-left:3px solid var(--k,var(--line));border-radius:0 12px 12px 0;background:color-mix(in srgb,var(--k,transparent) 9%,transparent);color:var(--ink)}
 .md blockquote>:last-child{margin-bottom:0}
 .md .table{margin:0 0 .9em;overflow-x:auto}
-.md table{border-collapse:collapse;font-size:14.5px;line-height:1.6}
+.md table{border-collapse:collapse;font-size:calc(15.5px * var(--font-scale,1));line-height:1.6}
 .md th,.md td{padding:7px 14px 7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .md th{font-weight:600;color:var(--soft)}
-.src{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0 0;padding:0 20px 18px 43px;font-size:14px;color:var(--faint)}
+.src{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0 24px 20px 44px;font-size:calc(14.5px * var(--font-scale,1));color:var(--faint)}
 .md a,.src a{color:var(--k,var(--lesson));text-underline-offset:3px}
 .md a:hover,.src a:hover{color:var(--ink)}
 .src span{overflow-wrap:anywhere;min-width:0}
@@ -576,7 +707,7 @@ footer{margin-top:72px;font-size:14px;color:var(--faint)}
 @keyframes target{0%,30%{box-shadow:inset 0 0 0 1px var(--glass-edge),0 0 0 3px color-mix(in srgb,var(--k,var(--lesson)) 55%,transparent)}100%{box-shadow:inset 0 0 0 1px var(--glass-edge),0 0 0 3px transparent}}
 @media (prefers-reduced-motion:reduce){.item.is-target{animation:none;box-shadow:inset 0 0 0 1px var(--glass-edge),0 0 0 3px color-mix(in srgb,var(--k,var(--lesson)) 55%,transparent)}}
 ::selection{background:color-mix(in srgb,var(--accent) 36%,transparent)}
-:lang(zh) .md{font-size:16.5px;line-height:1.9}
+:lang(zh) .md{font-size:calc(17.5px * var(--font-scale,1));line-height:1.8}
 @media (max-width:560px){body{padding:44px 18px 72px}h1{font-size:38px}.bar{margin:28px -18px 0;padding:12px 18px}.chart{min-height:96px;gap:2px}.col i{width:5px;height:5px}summary{padding:14px 16px}.md{padding-left:40px;padding-right:16px}.src{padding-left:40px;padding-right:16px}}
 `;
 
@@ -586,23 +717,35 @@ const LIBRARY_JS = `
   var chips = [].slice.call(document.querySelectorAll(".chip"));
   var items = [].slice.call(document.querySelectorAll(".item"));
   var days = [].slice.call(document.querySelectorAll(".day"));
+  var lexSection = document.querySelector(".lex-section");
+  var lexDomains = [].slice.call(document.querySelectorAll(".lex-domain"));
   var none = document.querySelector(".none");
   var texts = items.map(function (el) {
     var parts = [el.querySelector(".t"), el.querySelector(".p"), el.querySelector(".md")];
-    return parts.map(function (n) { return n ? n.textContent : ""; }).join(" ").toLowerCase();
+    var base = parts.map(function (n) { return n ? n.textContent : ""; }).join(" ");
+    return (base + " " + (el.dataset.domain || "")).toLowerCase();
   });
+  function settleGroups() {
+    days.forEach(function (d) { d.hidden = !d.querySelector(".item:not([hidden])"); });
+    lexDomains.forEach(function (g) { g.hidden = !g.querySelector(".item:not([hidden])"); });
+    if (lexSection) lexSection.hidden = !lexSection.querySelector(".item:not([hidden])");
+  }
   function apply() {
     var words = q.value.toLowerCase().split(/\\s+/).filter(Boolean);
     var kinds = chips.filter(function (c) { return c.dataset.kind && c.getAttribute("aria-pressed") === "true"; }).map(function (c) { return c.dataset.kind; });
+    var lexWanted = chips.some(function (c) { return c.dataset.lexicon && c.getAttribute("aria-pressed") === "true"; });
     var mine = chips.some(function (c) { return c.dataset.by && c.getAttribute("aria-pressed") === "true"; });
+    var anyTypeFilter = kinds.length > 0 || lexWanted;
     var shown = 0;
     items.forEach(function (el, i) {
+      var isLex = el.dataset.itemType === "lexicon";
+      var typeOk = !anyTypeFilter || (isLex ? lexWanted : kinds.indexOf(el.dataset.kind) !== -1);
       var ok = words.every(function (w) { return texts[i].indexOf(w) !== -1; }) &&
-        (!kinds.length || kinds.indexOf(el.dataset.kind) !== -1) && (!mine || el.dataset.by === "you");
+        typeOk && (!mine || el.dataset.by === "you");
       el.hidden = !ok;
       if (ok) shown++;
     });
-    days.forEach(function (d) { d.hidden = !d.querySelector(".item:not([hidden])"); });
+    settleGroups();
     if (none) none.hidden = shown > 0 || !items.length;
   }
   q.addEventListener("input", apply);
@@ -615,6 +758,58 @@ const LIBRARY_JS = `
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
   });
+  var fontSel = document.getElementById("lib-font");
+  var scaleBtn = document.getElementById("lib-scale");
+  var curScale = Number(document.body.dataset.scale) || 100;
+  var curFont = document.body.dataset.font || "sans";
+  try {
+    if (location.protocol === "file:") {
+      var savedF = localStorage.getItem("dotjar.fontFamily");
+      var savedS = Number(localStorage.getItem("dotjar.fontScale"));
+      if (savedF) curFont = savedF;
+      if (savedS >= 85 && savedS <= 135) curScale = savedS;
+    }
+  } catch (_) {}
+  function applyType(persist) {
+    curScale = Math.max(85, Math.min(135, Math.round(curScale / 5) * 5));
+    document.body.dataset.font = curFont;
+    document.body.dataset.scale = String(curScale);
+    document.body.style.setProperty("--font-scale", (curScale / 100).toFixed(3));
+    if (fontSel && fontSel.value !== curFont) fontSel.value = curFont;
+    if (scaleBtn) scaleBtn.textContent = curScale + "%";
+    if (!persist) return;
+    try {
+      localStorage.setItem("dotjar.fontFamily", curFont);
+      localStorage.setItem("dotjar.fontScale", String(curScale));
+    } catch (_) {}
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      fetch("/api/saveSettings", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dotjar": "1" },
+        body: JSON.stringify({ args: [{ fontFamily: curFont, fontScale: curScale }] })
+      }).catch(function () {});
+    }
+  }
+  applyType(false);
+  if (fontSel) {
+    fontSel.addEventListener("change", function () {
+      curFont = fontSel.value;
+      applyType(true);
+    });
+  }
+  [].slice.call(document.querySelectorAll("[data-scale-step]")).forEach(function (b) {
+    b.addEventListener("click", function () {
+      curScale += Number(b.dataset.scaleStep) || 0;
+      applyType(true);
+    });
+  });
+  if (scaleBtn) {
+    scaleBtn.addEventListener("click", function () {
+      curScale = 100;
+      applyType(true);
+    });
+  }
+
   // Opened at an entry (library.html#n...): unfold it, bring it into view, mark it.
   function reveal() {
     var target = location.hash && document.getElementById(location.hash.slice(1));
@@ -631,6 +826,17 @@ const LIBRARY_JS = `
 
   // Served by dotjar (not opened as a file): things can be revealed in Finder or taken out again.
   if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  document.addEventListener("click", function (e) {
+    var cp = e.target.closest && e.target.closest("[data-copy-snippet]");
+    if (cp && navigator.clipboard) {
+      e.preventDefault();
+      navigator.clipboard.writeText(cp.dataset.copySnippet).then(function () {
+        var old = cp.textContent;
+        cp.textContent = "✓";
+        setTimeout(function () { cp.textContent = old; }, 1200);
+      });
+    }
+  });
   var revealLabel = document.body.dataset.revealLabel;
   [].slice.call(document.querySelectorAll("a[data-reveal]")).forEach(function (a) {
     if (revealLabel) a.textContent = revealLabel;
@@ -648,7 +854,7 @@ const LIBRARY_JS = `
       .then(function (d) { if (!d.ok) throw new Error(d.error || "failed"); return d.value; });
   }
   function settle() {
-    days.forEach(function (d) { d.hidden = !d.querySelector(".item:not([hidden])"); });
+    settleGroups();
   }
   function say(text, undo) {
     snack.querySelector("span").textContent = text;
@@ -670,11 +876,24 @@ const LIBRARY_JS = `
       }).catch(function (err) { b.disabled = false; say(err.message, false); });
     });
   });
+  [].slice.call(document.querySelectorAll(".rm-lex")).forEach(function (b) {
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      var item = b.closest(".item");
+      b.disabled = true;
+      call("removeLexiconTerm", b.dataset.termId).then(function (snapshot) {
+        item.classList.add("is-leaving");
+        setTimeout(function () { item.hidden = true; item.classList.remove("is-leaving"); settle(); }, 320);
+        last = { undo: snapshot, isTerm: true, item: item, button: b };
+        say(document.body.dataset.termRemoved || document.body.dataset.removed, true);
+      }).catch(function (err) { b.disabled = false; say(err.message, false); });
+    });
+  });
   snack.querySelector("button").addEventListener("click", function () {
     if (!last) return;
     var back = last;
     last = null;
-    call("restoreToLibrary", back.undo).then(function () {
+    call(back.isTerm ? "restoreLexiconTerm" : "restoreToLibrary", back.undo).then(function () {
       back.item.hidden = false;
       back.button.disabled = false;
       settle();

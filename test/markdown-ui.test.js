@@ -76,6 +76,56 @@ test("library deduplicates cross-day pointer anchors, wires /api/reveal, and kee
   }
 });
 
+test("renderCard structures dense prose cards into scannable steps, dedupes trigger, highlights action copy, and folds provenance", () => {
+  const gvcDraft = [
+    "**什么时候用**：合入前的代码审阅报出好几个高危隐患，全修会拖慢发版并扩大改动面，全忽略又怕线上踩雷。",
+    "",
+    "**怎么做**：",
+    "",
+    "1. 逐条问清每个隐患的触发前提，比如需要几个租户、几路并发、是否复用槽位。",
+    "2. 查目标环境的实际配置和数据库现状，确认哪些前提在线上已经成立。",
+    "3. 只把当前部署具备触发条件的问题留在这次 PR 里修，其余降级记录，不顺手扩改动面。",
+    "",
+    "**今天是怎么走的**：11:49 Codex 对 PR #65 提出跨租户覆盖、槽位复用串数据、前端 12 路遥测上限三个问题。你先追问租户定义、槽位是否复用和 12 路指哪儿，Codex 核对 npu-198 数据库（单租户、3 个槽位、已复用 90 次）后重排优先级，你随即拍板只修槽位复用这一条，11:51 干净推送验证通过。",
+    "",
+    "**什么时候不灵**：面向未知多客户通用发版的公共组件，没法用单个现场的部署规模排除触发条件。",
+  ].join("\n");
+
+  const html = md.renderCard(gvcDraft, {
+    payoff: "代码审阅报出多个 P1、准备一股脑全改导致 PR 膨胀时",
+    lang: "zh",
+  });
+
+  // 1. Steps render as numbered step rows with automatic lead-clause bolding.
+  assert.ok(html.includes('<ol class="step-list">'), html);
+  assert.ok(html.includes('<b class="step-lead">逐条问清每个隐患的触发前提</b>'), html);
+  assert.ok(html.includes('<b class="step-lead">查目标环境的实际配置和数据库现状</b>'), html);
+  // 2. Duplicate top "什么时候用" is tucked into the folded episode drawer rather than repeated above steps.
+  const drawerIdx = html.indexOf('<details class="card-episode">');
+  const stepsIdx = html.indexOf('<ol class="step-list">');
+  assert.ok(stepsIdx > 0 && drawerIdx > stepsIdx, "steps appear at top; provenance is folded at bottom");
+  assert.ok(html.indexOf("什么时候用") > drawerIdx, "redundant trigger section is deferred into folded provenance");
+  // 3. Boundary renders as a distinct boundary section before the episode drawer.
+  const boundIdx = html.indexOf("is-boundary");
+  assert.ok(boundIdx > stepsIdx && boundIdx < drawerIdx);
+
+  // 4. Craft & Trap cards extract 1-click copyable snippets and surface unverified warnings on folded provenance.
+  const trapHtml = md.renderCard(
+    [
+      "**漏了什么**：今天 2000 次压测跑在单实例上，双实例并发收到同一个键没人验过。还没验证。",
+      "",
+      "**为什么容易漏**：直接拿单机复现脚本当了验收。",
+      "",
+      "**下次问这一句**：",
+      "",
+      "> 这次验证跑的环境，和线上比少了什么？",
+    ].join("\n"),
+    { payoff: "再听到压测过了时", lang: "zh" }
+  );
+  assert.ok(trapHtml.includes('data-copy-snippet="这次验证跑的环境，和线上比少了什么？"'), trapHtml);
+  assert.ok(trapHtml.includes('<span class="ep-warn">待核验</span>'), trapHtml);
+});
+
 test("galaxy helpers wrap early-morning hours into workday timeline", () => {
   assert.equal(galaxy.minutesOf("09:30"), 570);
   assert.equal(galaxy.minutesOf("01:15"), 1440 + 75);

@@ -11,6 +11,7 @@ const { createClassifier } = require("./durable");
 const { collectDay, dayWindow, windowForKey, appendCapture } = require("./sources");
 const { settledFrom, buildDigest } = require("./day");
 const { distill } = require("./distill");
+const taste = require("./taste");
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -118,6 +119,7 @@ function view(cfg, scanned) {
   const turnsSince = day.distilledAt
     ? sessions.reduce((n, s) => n + s.turns.filter((t) => (t.user || t.note) && t.ts > day.distilledAt).length, 0)
     : 0;
+  const tasteProfile = taste.load();
   return {
     day: win.key,
     // 1 when this is yesterday, shown because today has no work yet.
@@ -153,6 +155,8 @@ function view(cfg, scanned) {
     // What the pass said about how the person is getting on, and what the
     // jar holds by now.
     growth: growthOf(day.growth),
+    lexicon: taste.syncLexiconStatus(day.lexicon || [], tasteProfile),
+    taste: taste.summary(tasteProfile),
     jar: ledger.tally(todayKey),
     history: ledger.history(30, win.key),
     depositDir: config.tildify(config.depositDir(cfg)),
@@ -305,6 +309,7 @@ async function distillToday(cfg = config.load(), options = {}) {
   const pendingIds = new Set(pending.map((i) => i.id));
   const passes = before.distilledAt ? 1 : 0;
   const startedAt = Date.now();
+  const tastePrompt = taste.buildPromptSection({ language: options.language, includeCompaction: true });
   const res = await distill({
     config: cfg,
     cwd: config.dataDir(),
@@ -314,12 +319,19 @@ async function distillToday(cfg = config.load(), options = {}) {
     kept: recent.kept,
     pending: pending.map((i) => i.title),
     skipped: recent.skipped,
+    tasteBlock: tastePrompt.text,
+    compactTaste: tastePrompt.compacting,
     language: options.language,
     signal: options.signal,
     run: options.run,
     onProgress: options.onProgress ? (items) => options.onProgress(items.filter((item) => !pendingIds.has(item.id) && !before.items.some((old) => old.id === item.id))) : undefined,
   });
   try {
+    if (res.tasteRules && res.tasteRules.length) taste.applyCompactedRules(res.tasteRules);
+    if (res.growth && res.growth.applied && res.growth.applied.length) taste.recordApplied(res.growth.applied);
+    const profileAfter = taste.load();
+    const knownTermIds = new Set(profileAfter.lexicon.filter((t) => t.status === "known").map((t) => t.id));
+    const freshLexicon = (res.lexicon || []).filter((t) => !knownTermIds.has(t.id));
     // Reload: the person may have kept or skipped something while this ran.
     const latest = ledger.loadDay(win.key);
     const known = new Set(latest.items.map((item) => item.id));
@@ -331,6 +343,7 @@ async function distillToday(cfg = config.load(), options = {}) {
         stats: digest.stats,
         tasks: res.tasks,
         growth: res.growth,
+        lexicon: freshLexicon,
       })
     );
     const added = day.items.filter((i) => !known.has(i.id)).length;

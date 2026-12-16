@@ -64,7 +64,7 @@ test("the page gathers kept notes and what agents wrote, newest day first", () =
   const file = library.build(cfg, new Date(2026, 5, 10, 18, 5), "zh");
   assert.equal(file, path.join(home, "library.html"));
   const html = fs.readFileSync(file, "utf8");
-  assert.ok(html.includes("罐子里有你收下的 2 颗星，agent 另外写下 1 处。6月10日 18:05 更新。"));
+  assert.ok(html.includes("库里有你收下的 2 条经验，agent 另外写下 1 处。6月10日 18:05 更新。"));
   // A filter only for the kinds there is something of.
   assert.deepEqual([...html.matchAll(/class="chip" type="button" data-kind="(\w+)"/g)].map((m) => m[1]), ["strategy", "lesson", "memory"]);
   assert.ok(html.indexOf("键由调用方生成") < html.indexOf("排查 CI 失败的四步"));
@@ -110,15 +110,15 @@ test("the library carries local fonts and builds without network assets", (t) =>
 test("with nothing settled the page says how to start", () => {
   freshHome();
   const html = library.renderPage(library.collect(config.load(), "zh"), new Date(2026, 5, 10, 8, 0));
-  assert.ok(html.includes("罐子还是空的。"));
-  assert.ok(html.includes("罐子里有你收下的 0 颗星"));
+  assert.ok(html.includes("知识库还是空的。"));
+  assert.ok(html.includes("库里有你收下的 0 条经验"));
   const store = library.renderPage({ ...library.collect(config.load(), "zh"), wording: "落库" }, new Date(2026, 5, 10, 8, 0));
   assert.ok(store.includes("<h1>库存</h1>") && store.includes("你落库了 0 篇"));
   const other = library.renderPage({ ...library.collect(config.load(), "zh"), wording: "攒" }, new Date(2026, 5, 10, 8, 0));
   assert.ok(other.includes("<h1>家底</h1>") && other.includes("你攒了 0 篇"), "the wording is one config value");
   const english = library.renderPage(library.collect(config.load(), "en"), new Date(2026, 5, 10, 8, 0));
-  assert.ok(english.includes('<html lang="en">') && english.includes("<h1>Jar</h1>"));
-  assert.ok(english.includes("0 stars of yours in the jar. Agents wrote in 0 other places. Updated Jun 10, 08:00."));
+  assert.ok(english.includes('<html lang="en">') && english.includes("<h1>Library</h1>"));
+  assert.ok(english.includes("0 notes of yours in the library. Agents wrote in 0 other places. Updated Jun 10, 08:00."));
   assert.ok(!/[\u4e00-\u9fff]/.test(english.replace(/<style>[\s\S]*?<\/style>/, "")), "an English page has no Chinese left in it");
 });
 

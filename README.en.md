@@ -61,7 +61,9 @@ Ask dotjar to nudge you away from the screen every so often (continuous sliders 
 
 ## What it reads, who reads it, and secret redaction
 
-Reads local conversation transcripts from **Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Qwen Code, opencode, OpenClaw, CodeBuddy** and others, plus read-only `git log --stat` and compact bugfix diffs during project retrospectives.
+Reads local conversation transcripts from **Claude Code, Codex, omp (oh-my-pi), Antigravity, Cursor, Gemini CLI, Qwen Code, opencode, OpenClaw, CodeBuddy** and others, plus read-only `git log --stat` and compact bugfix diffs during project retrospectives.
+
+Daily catches also surface a **Domain Lexicon** (mapping colloquial questions to canonical discipline concepts, contrasts, and copyable prompt handles—grouped by discipline in the Jar) and a **white-box RSI Taste loop** (`<dataDir>/taste.json`, calibrated from inline draft edits before keeping, skip reason tags, and `Known` vs `Collected` term decisions without extra model calls, while keeping blind spots exempt from suppression).
 
 Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM private keys, `sk-*` / `ghp_*` / `AKIA*` tokens, Bearer headers, JWTs, URL credentials and `.env` secret assignments. Analysis **defaults to local Neon (Antigravity CLI `agy`, `gemini-4-neon-high`)** when installed, and the top bar provides a one-click engine popover (**Neon** with `High` / `XHigh` / `Medium` / `Low` reasoning tiers, **Claude CLI**, **Codex CLI**, or **OpenAI-compatible API**) alongside a one-click **`ZH` / `EN` language toggle**. Open **Settings** to configure endpoints and parameters visually (API keys are stored locally with `0600` permissions and never echoed back to the browser), and **Cancel** any running job at any time.
 

@@ -23,7 +23,7 @@ function dayFile(key) {
 }
 
 function emptyDay(key) {
-  return { day: key, distilledAt: null, model: null, costUsd: null, stats: null, items: [], settled: [], tasks: [], growth: null };
+  return { day: key, distilledAt: null, model: null, costUsd: null, stats: null, items: [], settled: [], tasks: [], growth: null, lexicon: [] };
 }
 
 function loadDay(key) {
@@ -35,6 +35,7 @@ function loadDay(key) {
       items: Array.isArray(day.items) ? day.items : [],
       settled: Array.isArray(day.settled) ? day.settled : [],
       tasks: Array.isArray(day.tasks) ? day.tasks : [],
+      lexicon: Array.isArray(day.lexicon) ? day.lexicon : [],
     };
   } catch {
     return emptyDay(key);
@@ -53,6 +54,11 @@ function saveDay(day) {
 function applyDistilled(day, items, meta = {}) {
   const known = new Set(day.items.map((i) => i.id));
   const fresh = items.filter((i) => !known.has(i.id)).map((i) => ({ ...i, status: "open", foundAt: meta.at || Date.now() }));
+  const existingLex = Array.isArray(day.lexicon) ? day.lexicon : [];
+  const knownTerms = new Set(existingLex.map((t) => t.id));
+  const freshLex = (Array.isArray(meta.lexicon) ? meta.lexicon : [])
+    .filter((t) => t && t.id && !knownTerms.has(t.id))
+    .map((t) => ({ ...t, status: t.status || "open" }));
   return {
     ...day,
     items: [...day.items, ...fresh],
@@ -64,6 +70,7 @@ function applyDistilled(day, items, meta = {}) {
     tasks: Array.isArray(meta.tasks) && meta.tasks.length ? meta.tasks : day.tasks || [],
     // The same for what the day said about how the person is getting on.
     growth: saysSomething(meta.growth) ? meta.growth : day.growth || null,
+    lexicon: [...existingLex, ...freshLex],
   };
 }
 
@@ -133,26 +140,75 @@ function renderDeposit(item, dayKey, lang = "zh") {
   return lines.join("\n");
 }
 
+function applyItemEdits(item, edits) {
+  if (!edits || typeof edits !== "object") return null;
+  const before = { id: item.id, kind: item.kind, title: item.title, payoff: item.payoff || "", draft: item.draft || "", projects: item.projects || [] };
+  let changed = false;
+  if (typeof edits.title === "string" && edits.title.trim()) {
+    const nextTitle = edits.title.replace(/\s+/g, " ").trim().slice(0, 90);
+    if (nextTitle !== item.title) {
+      if (!item.originalTitle) item.originalTitle = item.title;
+      item.title = nextTitle;
+      changed = true;
+    }
+  }
+  if (typeof edits.payoff === "string") {
+    const nextPayoff = edits.payoff.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (nextPayoff !== (item.payoff || "")) {
+      item.payoff = nextPayoff;
+      changed = true;
+    }
+  }
+  if (typeof edits.draft === "string" && edits.draft.trim()) {
+    const nextDraft = edits.draft.trim();
+    if (nextDraft !== item.draft) {
+      if (!item.originalDraft) item.originalDraft = item.draft;
+      item.draft = nextDraft;
+      changed = true;
+    }
+  }
+  return changed ? before : null;
+}
+
 // Write the candidate into the deposit folder and mark it kept.
-function keep(dayKey, id, dir, lang = "zh") {
+function keep(dayKey, id, dir, lang = "zh", edits = null) {
   const day = loadDay(dayKey);
   const item = findItem(day, id);
-  if (item.status === "kept" && item.file && fs.existsSync(item.file)) return { day, item };
+  const before = applyItemEdits(item, edits);
+  if (item.status === "kept" && item.file && fs.existsSync(item.file)) {
+    if (before) {
+      fs.writeFileSync(item.file, renderDeposit(item, dayKey, lang));
+      saveDay(day);
+    }
+    return { day, item, before };
+  }
   fs.mkdirSync(dir, { recursive: true });
   const file = uniquePath(dir, fileNameFor(item.title));
   fs.writeFileSync(file, renderDeposit(item, dayKey, lang), { flag: "wx" });
   item.status = "kept";
   item.keptAt = Date.now();
   item.file = file;
+  delete item.skipReason;
+  saveDay(day);
+  return { day, item, before };
+}
+
+function rate(dayKey, id, rawRating) {
+  const day = loadDay(dayKey);
+  const item = findItem(day, id);
+  const norm = require("./taste").normalizeRating(rawRating);
+  if (norm) item.rating = { ...norm, at: Date.now() };
+  else delete item.rating;
   saveDay(day);
   return { day, item };
 }
 
-function skip(dayKey, id) {
+function skip(dayKey, id, reason = "") {
   const day = loadDay(dayKey);
   const item = findItem(day, id);
   item.status = "skipped";
-  item.skippedAt = Date.now();
+  item.skippedAt = item.skippedAt || Date.now();
+  if (reason) item.skipReason = String(reason);
   saveDay(day);
   return { day, item };
 }
@@ -166,9 +222,20 @@ function reopen(dayKey, id) {
   item.status = "open";
   delete item.keptAt;
   delete item.skippedAt;
+  delete item.skipReason;
   delete item.file;
   saveDay(day);
   return { day, item, file };
+}
+
+function setDayLexiconStatus(dayKey, termId, status) {
+  if (!dayKey || !termId) return null;
+  const day = loadDay(dayKey);
+  const hit = (day.lexicon || []).find((t) => t.id === termId);
+  if (!hit) return null;
+  hit.status = status;
+  saveDay(day);
+  return hit;
 }
 
 // ------------------------------------------------- taking things out again
@@ -364,6 +431,7 @@ function recentTitles(limitDays = 14, uptoKey = null) {
 }
 
 module.exports = {
+  rate,
   KIND_LABEL,
   loadDay,
   saveDay,
@@ -391,6 +459,7 @@ module.exports = {
   markRestored,
   hiddenPaths,
   setHidden,
+  setDayLexiconStatus,
 };
 
-require("./operations").wrap(module.exports, ["saveDay", "keep", "skip", "reopen", "markRemoved", "markRestored", "setHidden"]);
+require("./operations").wrap(module.exports, ["saveDay", "keep", "skip", "reopen", "markRemoved", "markRestored", "setHidden", "setDayLexiconStatus"]);

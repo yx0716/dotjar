@@ -341,6 +341,8 @@ function registerIpc() {
     captureHotkey: session.config.captureHotkey,
     mac: isMac,
     wording: session.config.wording,
+    fontFamily: session.config.fontFamily || "sans",
+    fontScale: session.config.fontScale || 100,
     language: flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : session.config.language,
   }));
   const updates = require("./update/manager");
@@ -380,9 +382,15 @@ function registerIpc() {
   handle("dotjar:rest-snooze", () => session.rest.snooze());
   handle("dotjar:rest-done", () => session.rest.done());
   handle("dotjar:set-rest", (patch) => session.rest.set(patch));
-  handle("dotjar:keep", (id) => session.keep(id));
-  handle("dotjar:skip", (id) => session.skip(id));
+  handle("dotjar:keep", (id, edits) => session.keep(id, edits));
+  handle("dotjar:rate-item", (id, rating) => session.rateItem(id, rating));
+  handle("dotjar:skip", (id, reason) => session.skip(id, reason));
   handle("dotjar:reopen", (id) => session.reopen(id));
+  handle("dotjar:decide-term", (entryOrId, status) => session.decideTerm(entryOrId, status));
+  handle("dotjar:remove-lexicon-term", (id) => session.removeLexiconTerm(id));
+  handle("dotjar:restore-lexicon-term", (snapshot) => session.restoreLexiconTerm(snapshot));
+  handle("dotjar:taste", () => session.taste());
+  handle("dotjar:save-taste", (patch) => session.saveTaste(patch));
 
   handle("dotjar:copy", (text) => {
     clipboard.writeText(String(text || ""));

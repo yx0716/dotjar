@@ -46,7 +46,9 @@ npx github:yx0716/dotjar retro dotjar --days 14 --save --apply-rules
 ### 2. 今日概览与单日提炼
 
 - **用法**：指出今天哪句交代让 agent 猜了范围、来回了几轮，给出下次可直接复用的说法。
-- **认知**：换个项目还用得上的判断——策略、经验、盲点。一次一张卡片，收下或略过，落盘为纯 Markdown。
+- **认知**：换个项目还用得上的判断——策略、经验、盲点。一次一张卡片，支持**在线微调标题与正文后再收下**（落盘为纯 Markdown），或**略过时一键标记原因**（`已熟知` / `太细碎` / `太空话` / `说偏了`）。
+- **领域定位与术语谱**：识别你的提问所属的具体学科/工程子领域，提炼新冒出的或隐含的精确概念（中英对照、邻近概念辨析、今日映射与下次提问示范）；一键**收进星罐「领域词典」（按学科聚类检索）**或标为**已熟知**。
+- **白盒 RSI 品味自演化**：你的卡片微调差分、略过原因、词典熟知度与星罐移出行为会本地沉淀进 `<dataDir>/taste.json`，在后续打捞与项目复盘中顺带递归压缩为白盒可编辑的品味准则（盲点与风险审计始终豁免，杜绝信息茧房）。
 - **成长**：今天做得好的一件具体事实，以及与过往星罐经验相印证的动作。
 
 首页时间轴即使在未调用模型时，点开任一事项也能查看所属 Agent、实时运行状态与最近一轮问答；提炼后则展示你与 AI 的分工判断、存疑点及关联收获。
@@ -61,7 +63,7 @@ npx github:yx0716/dotjar retro dotjar --days 14 --save --apply-rules
 
 ## 读什么，交给谁（含自动密钥脱敏）
 
-在本机读取 **Claude Code、Codex、Antigravity、Cursor、Gemini CLI、Qwen Code、opencode、OpenClaw、CodeBuddy** 等的本地对话记录，并在项目复盘时只读采集对应仓库的 `git log --stat` 与关键修复 diff。
+在本机读取 **Claude Code、Codex、omp (oh-my-pi)、Antigravity、Cursor、Gemini CLI、Qwen Code、opencode、OpenClaw、CodeBuddy** 等的本地对话记录，并在项目复盘时只读采集对应仓库的 `git log --stat` 与关键修复 diff。
 
 在任何材料发往模型之前，内置脱敏层（`src/core/redact.js`）会自动剥离 PEM 私钥、`sk-*` / `ghp_*` / `AKIA*` 令牌、Bearer 头、JWT、数据库连接串密码与 `.env` 密钥赋值。分析引擎**默认优先使用本机 Neon（Antigravity CLI `agy`，默认档位 `gemini-4-neon-high`）**，顶部栏可一键弹出切换 **Neon（含 `High` / `XHigh` / `Medium` / `Low` 四档推理强度）、Claude CLI、Codex CLI 或任意 OpenAI 兼容接口**，并支持顶部栏**一键中英（`EN` / `ZH`）热切换**。也可以在右上角**「设置」**面板可视化配置接口与参数（密钥以 `0600` 权限仅存本机，永不回传前端明文），运行中的打捞或项目复盘随时可一键**取消**。
 

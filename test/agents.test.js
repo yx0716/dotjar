@@ -91,6 +91,63 @@ function fakeHome() {
     ]),
     at(15, 1)
   );
+
+  // omp (oh-my-pi): PUA-prefixed titles, foreign_session_import pruning, system-notice tags, and write/edit toolCalls.
+  write(
+    path.join(home, ".omp", "agent", "sessions", "-work-my-app", "2026-06-10T08-00-00-000Z_omp-1.jsonl"),
+    jsonl([
+      { type: "title", v: 1, title: "\uf46b OMP: Auto title", source: "auto", updatedAt: at(16).toISOString() },
+      { type: "session", version: 3, id: "omp-1", timestamp: at(16).toISOString(), cwd: repo },
+      { type: "message", id: "agy-1", timestamp: at(15, 30).toISOString(), message: { role: "user", content: [{ type: "text", text: 'Reply with strictly: {"ok":true}' }] } },
+      { type: "custom", customType: "foreign_session_import", timestamp: at(16).toISOString() },
+      { type: "title_change", id: "tc-1", timestamp: at(16, 1).toISOString(), title: "\u{F04F9} 梳理账本幂等边界", source: "user" },
+      {
+        type: "message",
+        id: "u-1",
+        timestamp: at(16, 2).toISOString(),
+        message: {
+          role: "user",
+          attribution: "user",
+          content: [{ type: "text", text: "<system-reminder>Today: 2026-06-10</system-reminder><system-notice>Interjection</system-notice>把幂等键迁到客户端生成" }],
+        },
+      },
+      { type: "custom_message", customType: "mid-run-todo-nudge", content: "<system-reminder>2 todos open</system-reminder>", attribution: "agent", timestamp: at(16, 3).toISOString() },
+      {
+        type: "message",
+        id: "a-1",
+        timestamp: at(16, 3).toISOString(),
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          content: [
+            { type: "thinking", thinking: "checking files" },
+            { type: "toolCall", name: "edit", arguments: { i: "Editing ledger", input: "@@:open src/ledger.js\n@@:find\noldKey()\n@@:rep\nclientIdempotencyKey()\n@@:open ssh://npu/remote/skip.py\n@@:find\nx\n@@:rep\ny" } },
+            { type: "toolCall", name: "write", arguments: { i: "Writing note", path: "docs/idempotency.md", content: "# 幂等键约束\n调用方生成" } },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "a-2",
+        timestamp: at(16, 5).toISOString(),
+        message: {
+          role: "assistant",
+          stopReason: "stop",
+          content: [{ type: "text", text: "已改为调用方生成 Idempotency-Key 并补齐校验。" }],
+        },
+      },
+    ]),
+    at(16, 5)
+  );
+  // Subagent omp transcript with parentSession must be ignored.
+  write(
+    path.join(home, ".omp", "agent", "sessions", "-work-my-app", "2026-06-10T08-10-00-000Z_omp-sub.jsonl"),
+    jsonl([
+      { type: "session", version: 3, id: "omp-sub", parentSession: "omp-1", timestamp: at(16, 10).toISOString(), cwd: repo },
+      { type: "message", id: "su-1", timestamp: at(16, 10).toISOString(), message: { role: "user", attribution: "user", content: [{ type: "text", text: "Subagent task" }] } },
+    ]),
+    at(16, 10)
+  );
   return { home, repo };
 }
 
@@ -104,7 +161,7 @@ test("every local agent's conversations are read, not only Claude Code's", async
     home,
   });
   const got = Object.fromEntries(day.sessions.map((s) => [s.agent, s]));
-  assert.deepEqual(Object.keys(got).sort(), ["codebuddy", "cursor", "gemini-cli", "openclaw", "opencode", "qwen-code"]);
+  assert.deepEqual(Object.keys(got).sort(), ["codebuddy", "cursor", "gemini-cli", "omp", "openclaw", "opencode", "qwen-code"]);
 
   const turns = (agent) => got[agent].turns.map((t) => [t.user, t.reply]);
   assert.deepEqual(turns("cursor"), [["这段是什么意思", "它在说两处装配逻辑重复了。"]]);
@@ -113,9 +170,19 @@ test("every local agent's conversations are read, not only Claude Code's", async
   assert.deepEqual(turns("qwen-code"), [["写个排序", "写好了。"]]);
   assert.deepEqual(turns("opencode"), [["登录后跳错页了", "回调地址写反了，已改。"]]);
   assert.deepEqual(turns("codebuddy"), [["加个导出按钮", "加好了。"]]);
+  assert.deepEqual(turns("omp"), [["把幂等键迁到客户端生成", "已改为调用方生成 Idempotency-Key 并补齐校验。"]]);
+  assert.equal(got.omp.title, "梳理账本幂等边界");
+  assert.equal(got.omp.turns[0].open, false);
+  assert.deepEqual(
+    got.omp.touched.map((t) => [path.relative(repo, t.path), t.action, t.added]),
+    [
+      ["src/ledger.js", "update", "clientIdempotencyKey()"],
+      ["docs/idempotency.md", "write", "# 幂等键约束\n调用方生成"],
+    ]
+  );
 
   // Wherever the agent says which folder it worked in, the project is that folder.
-  for (const agent of ["cursor", "openclaw", "gemini-cli", "opencode", "codebuddy"]) assert.equal(got[agent].project, "work/my-app", agent);
+  for (const agent of ["cursor", "openclaw", "gemini-cli", "opencode", "codebuddy", "omp"]) assert.equal(got[agent].project, "work/my-app", agent);
   assert.equal(got["qwen-code"].project, "unmapped");
   assert.equal(got.opencode.title, "修登录");
   assert.equal(decodeDashedPath(repo.split(path.sep).filter(Boolean).join("-")), repo);

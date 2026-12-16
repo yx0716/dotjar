@@ -11,6 +11,8 @@ const HOME = os.homedir();
 const instance = require("./instance");
 const dataDir = instance.dataDir;
 
+const FONT_FAMILIES = Object.freeze(["sans", "kai", "serif", "mono"]);
+
 const DEFAULTS = Object.freeze({
   // Global shortcut that lowers and lifts the veil.
   hotkey: "Alt+Shift+S",
@@ -21,8 +23,11 @@ const DEFAULTS = Object.freeze({
   // Interface language: "zh", "en", or "auto" to follow the system.
   language: "auto",
   // What keeping something is called throughout the app (Chinese only). One of the sets in
-  // src/overlay/words.js, e.g. "打捞", "落库", "落袋", "归仓".
-  wording: "打捞",
+  // src/overlay/words.js, e.g. "提炼", "淘金", "落库", "落袋", "归仓".
+  wording: "提炼",
+  // Reading typeface ("sans" | "kai" | "serif" | "mono") and percentage scale (85..135).
+  fontFamily: "sans",
+  fontScale: 100,
   // Which engine goes through the day: "neon-cli" (local Antigravity `agy`
   // running Gemini 4 Neon — the default priority), "claude-cli" (local `claude`),
   // "codex-cli" (local `codex`), or "openai" (any OpenAI-compatible endpoint).
@@ -71,6 +76,9 @@ function load() {
   if (!Number.isInteger(cfg.dayStartHour) || cfg.dayStartHour < 0 || cfg.dayStartHour > 23) {
     cfg.dayStartHour = DEFAULTS.dayStartHour;
   }
+  if (!FONT_FAMILIES.includes(cfg.fontFamily)) cfg.fontFamily = DEFAULTS.fontFamily;
+  const rawScale = Math.round(Number(cfg.fontScale));
+  cfg.fontScale = Number.isFinite(rawScale) ? Math.min(135, Math.max(85, rawScale)) : DEFAULTS.fontScale;
   if (!Array.isArray(cfg.noteDirs)) cfg.noteDirs = [];
   cfg.api = { ...DEFAULTS.api, ...(cfg.api && typeof cfg.api === "object" ? cfg.api : {}) };
   cfg.rest = { ...DEFAULTS.rest, ...(cfg.rest && typeof cfg.rest === "object" ? cfg.rest : {}) };

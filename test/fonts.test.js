@@ -17,7 +17,7 @@ test("the Ming face carries every character of the interface's own titles", () =
   const missing = new Set();
   for (const title of fonts.mingTitles()) for (const c of title) if (!carried.has(c) && !fonts.MISDRAWN.includes(c)) missing.add(c);
   assert.deepEqual([...missing], [], "run `node scripts/fonts.js ~/Library/Fonts` after changing a title");
-  assert.ok(fonts.mingTitles().some((t) => t.includes("维天有汉")), "the line of verse is one of them");
+  assert.ok(fonts.mingTitles().some((t) => t.includes("提问划定边界")), "the epigraph is one of them");
   // The characters it draws as something else are left to the other face.
   for (const c of fonts.MISDRAWN) assert.ok(!carried.has(c), c);
 });

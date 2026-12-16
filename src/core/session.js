@@ -12,6 +12,7 @@ const ledger = require("./ledger");
 const library = require("./library");
 const dotjar = require("./dotjar");
 const projects = require("./projects");
+const taste = require("./taste");
 const { engines, resolveEngine } = require("./distill");
 const { dayWindow } = require("./sources");
 const { createRest } = require("./rest");
@@ -290,20 +291,73 @@ function createSession(options = {}) {
       return result;
     },
 
-    keep(id) {
-      ledger.keep(ledger.dayOf(id, dayKey()), id, config.depositDir(cfg), language);
+    keep(id, edits) {
+      const res = ledger.keep(ledger.dayOf(id, dayKey()), id, config.depositDir(cfg), language, edits);
+      taste.recordKeep(res.item, res.before);
       return afterEdit();
     },
 
-    skip(id) {
-      ledger.skip(ledger.dayOf(id, dayKey()), id);
+    skip(id, reason) {
+      const res = ledger.skip(ledger.dayOf(id, dayKey()), id, reason);
+      taste.recordSkip(res.item, reason);
+      return afterEdit(false);
+    },
+
+    rateItem(id, rating) {
+      const res = ledger.rate(ledger.dayOf(id, dayKey()), id, rating);
+      taste.recordRating(res.item, rating);
       return afterEdit(false);
     },
 
     async reopen(id) {
       const { file } = ledger.reopen(ledger.dayOf(id, dayKey()), id);
+      taste.recordReopen(id);
       if (file && fs.existsSync(file)) await Promise.resolve(discard(file)).catch(() => {});
       return afterEdit();
+    },
+
+    decideTerm(entryOrId, status = "kept") {
+      const currentDayKey = lastScan ? lastScan.window.key : dayWindow(new Date(), cfg.dayStartHour).key;
+      const dayEntries = (lastScan && lastScan.day && lastScan.day.lexicon) || ledger.loadDay(currentDayKey).lexicon || [];
+      const base =
+        typeof entryOrId === "string"
+          ? dayEntries.find((t) => t.id === entryOrId) || taste.load().lexicon.find((t) => t.id === entryOrId)
+          : entryOrId;
+      if (!base) throw new Error("未找到对应的术语条目");
+      const { entry } = taste.decideTerm(base, status, currentDayKey);
+      ledger.setDayLexiconStatus(entry.day || currentDayKey, entry.id, entry.status);
+      return afterEdit(true);
+    },
+
+    removeLexiconTerm(id) {
+      const removed = taste.removeTerm(id);
+      if (removed.day) ledger.setDayLexiconStatus(removed.day, removed.id, "open");
+      libraryDirty = true;
+      rebuildLibrary(true);
+      return removed;
+    },
+
+    restoreLexiconTerm(snapshot) {
+      const restored = taste.restoreTerm(snapshot);
+      if (restored.day) ledger.setDayLexiconStatus(restored.day, restored.id, restored.status);
+      libraryDirty = true;
+      rebuildLibrary(true);
+      return true;
+    },
+
+    taste() {
+      const profile = taste.load();
+      return { ...profile, summary: taste.summary(profile) };
+    },
+
+    async saveTaste(patch) {
+      const profile = taste.updateProfile(patch || {});
+      if (patch && (patch.removeTermId || patch.flipTermId)) {
+        libraryDirty = true;
+        rebuildLibrary(true);
+      }
+      const view = lastScan ? present(dotjar.view(cfg, { ...lastScan, day: ledger.loadDay(lastScan.window.key) })) : await today();
+      return { profile: { ...profile, summary: taste.summary(profile) }, view };
     },
 
     // Add text from anywhere to today's material.
@@ -340,7 +394,11 @@ function createSession(options = {}) {
       if (kept || inStore) {
         if (!fs.existsSync(file)) throw new Error("这篇笔记已经不在了");
         const setAside = moveToDotjarTrash(file);
-        if (kept) ledger.markRemoved(kept.day, kept.id, setAside);
+        if (kept) {
+          const item = ledger.loadDay(kept.day).items.find((i) => i.id === kept.id);
+          ledger.markRemoved(kept.day, kept.id, setAside);
+          if (item) taste.recordRemovedFromJar(item);
+        }
         rebuildLibrary();
         return { file, setAside, ...(kept || {}) };
       }
@@ -439,8 +497,10 @@ function createSession(options = {}) {
         noteDirs: (cfg.noteDirs || []).map(config.tildify),
         dayStartHour: cfg.dayStartHour,
         language: cfg.language || "auto",
-        wording: cfg.wording || "打捞",
+        wording: words.names.includes(cfg.wording) ? cfg.wording : words.DEFAULT,
         wordings: words.names,
+        fontFamily: cfg.fontFamily || "sans",
+        fontScale: cfg.fontScale || 100,
         engines: engines(cfg),
       };
     },
@@ -491,12 +551,25 @@ function createSession(options = {}) {
       if (typeof patch.wording === "string" && words.names.includes(patch.wording)) {
         next.wording = patch.wording;
       }
+      if (typeof patch.fontFamily === "string" && ["sans", "kai", "serif", "mono"].includes(patch.fontFamily)) {
+        next.fontFamily = patch.fontFamily;
+      }
+      if ("fontScale" in patch) {
+        const sc = Math.round(Number(patch.fontScale));
+        if (Number.isFinite(sc)) next.fontScale = Math.min(135, Math.max(85, sc));
+      }
       cfg = config.save(next);
       language = options.language || config.resolveLanguage(cfg);
       libraryDirty = true;
       return {
         settings: this.settings(),
-        meta: { ...this.engine(), wording: cfg.wording, language: cfg.language },
+        meta: {
+          ...this.engine(),
+          wording: cfg.wording,
+          language: cfg.language,
+          fontFamily: cfg.fontFamily,
+          fontScale: cfg.fontScale,
+        },
       };
     },
   };
@@ -511,6 +584,7 @@ function createSession(options = {}) {
     "skipRulePatch",
     "saveProjectRetro",
     "keep",
+    "rateItem",
     "skip",
     "reopen",
     "capture",

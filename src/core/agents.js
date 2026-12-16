@@ -4,6 +4,7 @@
 // Each returns sessions in the same shape sources.js builds for Claude Code
 // and Codex: what the person asked, and how the agent closed each ask.
 //
+//   omp          ~/.omp/agent/sessions/<project>/<timestamp>_<id>.jsonl
 //   Cursor       ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl
 //   OpenClaw     ~/.openclaw/agents/<agent>/sessions/<id>.jsonl
 //   Antigravity  ~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl
@@ -36,6 +37,7 @@ const AGENT_NAME = {
   "gemini-cli": "Gemini CLI",
   "qwen-code": "Qwen Code",
   opencode: "opencode",
+  omp: "omp",
   inbox: "手动存入",
 };
 
@@ -78,9 +80,10 @@ function textOf(content) {
 
 // Folder names like "Users-me-repos-my-app" stand for a path, but a dash can
 // be a separator or part of a name; the file system says which.
-function decodeDashedPath(name) {
+function decodeDashedPath(name, startDir = path.sep) {
   const tokens = String(name).split("-").filter(Boolean);
-  let current = path.sep;
+  if (!tokens.length) return "";
+  let current = startDir;
   let i = 0;
   while (i < tokens.length) {
     let next = null;
@@ -427,10 +430,195 @@ function createReaders(helpers) {
     return sessions;
   }
 
+  // --------------------------------------------------------------------- omp
+
+  const OMP_PUA_PREFIX = /^[\uE000-\uF8FF\u{F0000}-\u{10FFFD}\uFE00-\uFE0F\s]+/u;
+  const URI_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+  function cleanOmpTitle(raw) {
+    return String(raw || "").replace(OMP_PUA_PREFIX, "").trim();
+  }
+
+  function resolveOmpLocalPath(filePath, cwd) {
+    const raw = String(filePath || "").trim();
+    if (!raw || URI_SCHEME.test(raw)) return "";
+    if (path.isAbsolute(raw)) return path.normalize(raw);
+    return cwd ? path.resolve(cwd, raw) : "";
+  }
+
+  function ompChangesFromEdit(input, cwd, ts) {
+    const text = String(input || "");
+    if (!text.includes("@@:open ")) return [];
+    const out = [];
+    let current = null;
+    let collecting = false;
+    const flush = () => {
+      if (current && current.path) {
+        out.push({
+          path: current.path,
+          action: "update",
+          added: current.added.join("\n").slice(0, 4000),
+          ts,
+        });
+      }
+      current = null;
+      collecting = false;
+    };
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith("@@:open ")) {
+        flush();
+        const target = resolveOmpLocalPath(line.slice(8), cwd);
+        current = target ? { path: target, added: [] } : null;
+      } else if (line === "@@:find") {
+        collecting = false;
+      } else if (line === "@@:rep" || line === "@@:repn" || line === "@@:before" || line === "@@:after") {
+        collecting = true;
+      } else if (current && collecting && line !== "…") {
+        current.added.push(line.startsWith("\\@@:") ? line.slice(1) : line);
+      }
+    }
+    flush();
+    return out;
+  }
+
+  function isOmpSubagent(rec) {
+    if (rec.parentSession) return true;
+    const origin = rec.origin;
+    if (!origin) return false;
+    if (typeof origin === "string") return /subagent|sub_agent/i.test(origin);
+    if (typeof origin === "object") return Boolean(origin.subagent || origin.parentSession || origin.kind === "subagent");
+    return false;
+  }
+
+  function readOmp(home, win) {
+    const root = path.join(home, ".omp", "agent", "sessions");
+    const sessions = [];
+    for (const dir of list(root)) {
+      const dirPath = path.join(root, dir);
+      for (const name of list(dirPath)) {
+        if (!name.endsWith(".jsonl")) continue;
+        const file = path.join(dirPath, name);
+        const st = stat(file);
+        if (!st || !st.isFile() || st.mtimeMs < win.start) continue;
+        let text;
+        try {
+          text = fs.readFileSync(file, "utf8");
+        } catch {
+          continue;
+        }
+        const fallbackId = name.replace(/\.jsonl$/, "").replace(/^[\dT-]+Z_/, "");
+        const session = newSession("omp", fallbackId);
+        let userNamed = false;
+        let subagent = false;
+        for (const line of text.split(/\r?\n/)) {
+          if (!line) continue;
+          if (
+            !line.includes('"type":"message"') &&
+            !line.includes('"type":"session"') &&
+            !line.includes('"type":"title"') &&
+            !line.includes('"type":"title_change"') &&
+            !line.includes('"foreign_session_import"')
+          ) {
+            continue;
+          }
+          let rec;
+          try {
+            rec = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (rec.type === "session") {
+            if (isOmpSubagent(rec)) {
+              subagent = true;
+              break;
+            }
+            if (rec.id) session.id = rec.id;
+            if (rec.cwd && !session.cwd) session.cwd = rec.cwd;
+            continue;
+          }
+          if (rec.type === "title" || rec.type === "title_change") {
+            const clean = cleanOmpTitle(rec.title);
+            if (!clean) continue;
+            if (rec.source === "user") {
+              session.title = clean;
+              userNamed = true;
+            } else if (!userNamed) {
+              session.title = clean;
+            }
+            continue;
+          }
+          if (rec.type === "custom" && rec.customType === "foreign_session_import") {
+            // Drop pre-import turns belonging to the foreign agent's own transcript.
+            session.turns = [];
+            session.touched = [];
+            session.human = false;
+            continue;
+          }
+          if (rec.type !== "message" || !rec.message) continue;
+          const m = rec.message;
+          const rawTs = rec.timestamp || m.completedAt || m.timestamp;
+          const ts = typeof rawTs === "number" ? rawTs : Date.parse(rawTs);
+          if (m.role === "user") {
+            if (m.attribution && m.attribution !== "user") continue;
+            const blocks = Array.isArray(m.content)
+              ? m.content.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n")
+              : textOf(m.content);
+            const ask = cleanHumanText(blocks);
+            if (ask) session.human = true;
+            if (ask && inWindow(ts, win)) pushTurn(session, ts, ask);
+            continue;
+          }
+          if (m.role !== "assistant" || !inWindow(ts, win)) continue;
+          let current = session.turns[session.turns.length - 1];
+          if (!current) {
+            current = { ts, user: "", reply: "" };
+            session.turns.push(current);
+          }
+          current.activeTs = ts;
+          if (m.stopReason === "aborted") {
+            current.open = false;
+            current.aborted = true;
+          } else if (m.stopReason) {
+            current.open = m.stopReason === "toolUse" || m.stopReason === "tool_use";
+          }
+          const content = Array.isArray(m.content) ? m.content : [];
+          const replyText = content
+            .filter((b) => b && b.type === "text" && typeof b.text === "string")
+            .map((b) => b.text)
+            .join("\n")
+            .trim();
+          if (replyText) setReply(session, ts, replyText);
+          for (const b of content) {
+            if (!b || b.type !== "toolCall") continue;
+            const args = parseToolArgObject(b.arguments);
+            if (b.name === "write") {
+              const target = resolveOmpLocalPath(args.path, session.cwd);
+              if (target) {
+                session.touched.push({
+                  path: target,
+                  action: "write",
+                  added: String(args.content || "").slice(0, 4000),
+                  ts,
+                });
+              }
+            } else if (b.name === "edit") {
+              session.touched.push(...ompChangesFromEdit(args.input, session.cwd, ts));
+            }
+          }
+        }
+        if (subagent || !session.human) continue;
+        if (!session.cwd) session.cwd = decodeDashedPath(dir, home) || decodeDashedPath(dir);
+        sessions.push(session);
+      }
+    }
+    return sessions;
+  }
+
   function readAll(home, win) {
     const xdg = process.env.XDG_DATA_HOME;
     const opencodeRoots = [path.join(home, ".local", "share", "opencode", "storage"), xdg ? path.join(xdg, "opencode", "storage") : null].filter(Boolean);
     return [
+      ...readOmp(home, win),
       ...readCursor(home, win),
       ...readOpenClaw(home, win),
       ...readAntigravity(home, win),
@@ -440,7 +628,7 @@ function createReaders(helpers) {
     ];
   }
 
-  return { readAll, readCursor, readOpenClaw, readAntigravity, readGeminiFamily, readOpencode };
+  return { readAll, readOmp, readCursor, readOpenClaw, readAntigravity, readGeminiFamily, readOpencode };
 }
 
 module.exports = { CLAUDE_COMPATIBLE, AGENT_NAME, createReaders, decodeDashedPath, textOf };

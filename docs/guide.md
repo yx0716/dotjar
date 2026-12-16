@@ -149,6 +149,7 @@ dotjar library
    |---|---|
    | Claude Code | `~/.claude/projects` |
    | Codex | `~/.codex/sessions` |
+   | omp | `~/.omp/agent/sessions/*/*.jsonl` |
    | Antigravity | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` |
    | Cursor | `~/.cursor/projects/*/agent-transcripts` |
    | OpenClaw | `~/.openclaw/agents/*/sessions` |

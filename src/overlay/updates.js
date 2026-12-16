@@ -17,7 +17,7 @@
   let state, busy = false, error = "", timer;
   const phases = {
     downloading: ["正在下载并校验", "Downloading and verifying"],
-    waiting: ["等待当前捕捞、写入和休息结束", "Waiting for work and rest to finish"],
+    waiting: ["等待当前提炼、写入和休息结束", "Waiting for work and rest to finish"],
     switching: ["正在重启并检查新版本", "Restarting and checking the new version"],
     completed: ["更新完成", "Update complete"],
     "rolling-back": ["新版本未能启动，正在恢复上一版", "Restoring the previous version"],

@@ -29,10 +29,10 @@ test("every Chinese wording is a complete set", () => {
   for (const name of words.names) assert.deepEqual(Object.keys(words.pick(name)).sort(), keys, name);
   assert.equal(words.copy("zh", "攒").keep, "攒下");
   assert.equal(words.copy("zh", "落库").keep, "落库");
-  // Left alone, or set to one that is not there, it is the one about stars.
-  assert.equal(words.DEFAULT, "打捞");
+  assert.equal(words.DEFAULT, "提炼");
   assert.equal(words.copy("zh").keep, "收下");
-  assert.equal(words.copy("zh", "没有这套").library, "星罐");
+  assert.equal(words.copy("zh", "没有这套").library, "知识库");
+  assert.equal(words.copy("zh", "淘金").library, "金库");
   assert.equal(words.copy("en", "攒").keep, "Keep", "English has one wording");
 });
 
@@ -46,7 +46,7 @@ test("language is read from a setting or a locale, and sentences come out whole"
   const en = words.copy("en");
   assert.equal(zh.date("2026-10-13"), "10月13日 周二");
   assert.equal(en.date("2026-10-13"), "Tue, Oct 13");
-  assert.equal(zh.statusDone("17:42", 3, 9, zh.agents([{ name: "Codex", sessions: 6 }]), 2), "17:42 打捞过：3 个项目，9 段对话（Codex 6），之后又问了 2 次。");
+  assert.equal(zh.statusDone("17:42", 3, 9, zh.agents([{ name: "Codex", sessions: 6 }]), 2), "17:42 提炼过：3 个项目，9 段对话（Codex 6），之后又问了 2 次。");
   assert.equal(en.statusDone("17:42", 1, 9, en.agents([{ name: "Codex", sessions: 6 }]), 1), "Went through at 17:42: 1 project, 9 conversations (Codex 6), 1 ask since.");
   assert.equal(en.overviewTitle(1), "1 thing today");
   assert.equal(zh.overviewTitle(5, 8), "今天做了 5 件事，提炼出 8 条收获");
@@ -58,7 +58,7 @@ test("language is read from a setting or a locale, and sentences come out whole"
   assert.equal(zh.restIn(32), "32 分钟后");
   assert.equal(zh.recapSum(12, 4), "你问了 12 次，推进了 4 件事");
   assert.equal(en.recapSum(1, 1), "You asked 1 time and moved 1 thing along");
-  assert.equal(en.jarTotal(1), "1 star in the jar");
+  assert.equal(en.jarTotal(1), "1 item kept");
 });
 
 test("the demo day exists in both languages, item for item", () => {
@@ -83,13 +83,13 @@ test("when the day on screen is yesterday, the text says yesterday", () => {
   const en = words.copy("en", "", 1);
   assert.equal(zh.tabToday, "昨天");
   assert.equal(zh.overviewTitle(5), "昨天做了 5 件事");
-  assert.equal(zh.distill, "打捞昨天");
+  assert.equal(zh.distill, "提炼昨天");
   assert.equal(zh.title, "昨日落库");
-  assert.equal(words.copy("zh", "", 1).title, "昨日打捞");
+  assert.equal(words.copy("zh", "", 1).title, "昨日提炼");
   assert.equal(zh.doneToday(3), "昨天已经落库 3 条");
   assert.equal(en.tabToday, "Yesterday");
   assert.equal(en.overviewTitle(5), "5 things yesterday");
-  assert.equal(en.title, "Yesterday's catch");
+  assert.equal(en.title, "Yesterday's takeaways");
   // What is said about adding material still means the real today.
   assert.equal(zh.captured, "已加入今天");
   assert.equal(en.pasteBtn, "Add clipboard to today");
@@ -101,14 +101,14 @@ test("an earlier day is named by its date, in sentences that still read right", 
   const en = words.copy("en", "", 2, "2026-10-12");
   assert.equal(zh.tabToday, "10月12日");
   assert.equal(zh.overviewTitle(5), "10月12日做了 5 件事");
-  assert.equal(zh.distill, "打捞 10月12日");
+  assert.equal(zh.distill, "提炼 10月12日");
   assert.equal(zh.distillingText("本地的 Codex"), "本地的 Codex 正在读 10月12日的记录。完整的卡片生成后就会出现，已有内容可以继续看。");
   assert.equal(zh.overviewRough(6), "10月12日开了 6 段对话");
   assert.equal(en.tabToday, "Oct 12");
   assert.equal(en.overviewTitle(5), "5 things on Oct 12");
   assert.equal(en.distill, "Go through Oct 12");
   assert.equal(en.decidedTitle, "All decided for Oct 12");
-  assert.equal(en.title, "Oct 12's catch");
+  assert.equal(en.title, "Oct 12's takeaways");
   assert.ok(en.notYetText("your local Claude").includes("reads Oct 12's conversations"));
 
   const plain = words.copy("zh", "落库");

@@ -1,7 +1,7 @@
 "use strict";
 
 (function () {
-  const { render: renderMarkdown, escapeHtml: esc } = window.DotjarMarkdown;
+  const { render: renderMarkdown, renderCard: renderCardMarkdown, escapeHtml: esc } = window.DotjarMarkdown;
 
   // `window.dotjarBridge` comes from the desktop shell's preload script, or
   // from web-bridge.js when the page is served by `dotjar web`. In demo mode,
@@ -24,7 +24,10 @@
     status: $("status"),
     engine: $("pick-engine"),
     enginePop: $("engine-pop"),
+    fontBtn: $("font-btn"),
+    fontPop: $("font-pop"),
     lang: $("toggle-lang"),
+    taste: $("open-taste"),
     settings: $("open-settings"),
     library: $("open-library"),
     close: $("put-away"),
@@ -37,11 +40,13 @@
   const STAR = window.DotjarGalaxy.STAR;
   // The jar that kept stars go into, a net for going through the day, a moon
   // for the rests, a spark for the analysis engine, a globe for language, and a gear for preferences.
-  const JAR = `<svg class="ico" viewBox="0 0 20 22" aria-hidden="true"><rect x="5.2" y="1" width="9.6" height="3.2" rx="1.2"/><path d="M4.4 6.2h11.2c1.6 1 2.4 2.4 2.4 4.2v6.6a3.2 3.2 0 0 1-3.2 3.2H5.2A3.2 3.2 0 0 1 2 17v-6.6c0-1.8.8-3.2 2.4-4.2z"/><path class="in s1" d="M6.9 11.6l.55 1.45 1.45.55-1.45.55L6.9 15.6l-.55-1.45-1.45-.55 1.45-.55z"/><path class="in s2" d="M12.6 9l.45 1.15 1.15.45-1.15.45L12.6 12.2l-.45-1.15L11 10.6l1.15-.45z"/><path class="in s3" d="M11.4 14.4l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>`;
-  const NET = `<svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.4" cy="7.4" r="5.6"/><path d="M11.5 11.5l5 5M2.6 5.4h9.6M2.6 9.4h9.6M5.4 2.4v10M9.4 2.4v10"/></svg>`;
+  const JAR = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.6" y="3" width="14.8" height="3.4" rx="1"/><path d="M3.8 6.4h12.4v9.2a2 2 0 0 1-2 2H5.8a2 2 0 0 1-2-2z"/><path d="M7.6 10.2h4.8"/><path class="in s2" d="M10 12.2l1.4 1.5-1.4 1.5-1.4-1.5z"/></svg>`;
+  const NET = `<svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.4 3.4h13.2L10.6 9.4v4.6l-3.2 1.4V9.4z"/></svg>`;
   const MOON = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.4A7 7 0 0 1 7.6 4 7 7 0 1 0 16 12.4z"/></svg>`;
   const SPARK = `<svg class="ico is-spark" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2l1.6 5.1 5.2 1.7-5.2 1.7L10 15.8l-1.6-5.1-5.2-1.7 5.2-1.7z"/><circle cx="15.8" cy="4.4" r="1" class="in s2"/></svg>`;
   const GLOBE = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M2.9 10h14.2M10 2.8c2.1 2 3.2 4.4 3.2 7.2S12.1 15.2 10 17.2c-2.1-2-3.2-4.4-3.2-7.2S7.9 4.8 10 2.8z"/></svg>`;
+  const TYPE_AA = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.6 15.5L6.8 4.8h1.1l4.2 10.7M4.1 11.8h6.4M14.2 8.8c1.6-.6 3.5 0 3.5 1.8v4.9M17.7 11.7c-2.3 0-4.2.5-4.2 2.1 0 1.2 1.1 1.8 2.4 1.7 1-.1 1.8-.8 1.8-1.8"/></svg>`;
+  const TUNER = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 14h14"/><circle cx="7.5" cy="6" r="2.2" fill="var(--sky-mid)"/><circle cx="12.5" cy="14" r="2.2" fill="var(--sky-mid)"/></svg>`;
   const GEAR = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.7"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/><circle cx="10" cy="10" r="5.6"/></svg>`;
 
   const params = new URLSearchParams(location.search);
@@ -57,15 +62,28 @@
   let T = window.DotjarWords.copy(params.get("lang") || navigator.language, params.get("words"));
   const state = {
     view: null,
-    meta: { engine: "neon-cli", neonModel: "gemini-4-neon-high", engineModel: "gemini-4-neon-high", engines: [], hotkey: "Alt+Shift+S", captureHotkey: "Alt+Shift+C", mac: true },
+    meta: {
+      engine: "neon-cli",
+      neonModel: "gemini-4-neon-high",
+      engineModel: "gemini-4-neon-high",
+      engines: [],
+      fontFamily: params.get("font") || "sans",
+      fontScale: Number(params.get("scale")) || 100,
+      hotkey: "Alt+Shift+S",
+      captureHotkey: "Alt+Shift+C",
+      mac: true,
+    },
     enginePop: false,
+    fontPop: false,
     phase: "loading", // loading | ready | distilling
     error: null,
     errorCode: "",
     // today: the day at a glance · projects: cross-day campaign retro · open: candidates · settled: what is kept
     tab: ["projects", "open", "settled"].includes(params.get("view")) ? params.get("view") : "today",
     focusId: null,
-    toast: null, // { text, undoId }
+    editingCardId: null,
+    cardDrafts: new Map(), // itemId -> { title, payoff, draft }
+    toast: null, // { text, undoId, skipId }
     distillStart: 0,
     busy: false,
     pick: undefined, // a day to look at ("2026-10-12"); undefined: today, or whichever has work
@@ -138,6 +156,23 @@
       .join("");
   }
 
+  // Soften a leading conditional/context setup clause ("…时，", "一句…，", "When …,")
+  // so the imperative punchline immediately stands out.
+  function formatCardTitle(title) {
+    const raw = String(title || "").trim();
+    const m = /^([^，,]{4,20}[，,])\s*(.{5,})$/.exec(raw);
+    if (m) {
+      const [, setup, main] = m;
+      const isCondition =
+        /(?:[时后前下中里]|让\s*agent.*)[，,]$/.test(setup) ||
+        /^(?:一句|遇到|面对|当|如果|若|When\s|If\s|After\s|Before\s|On\s)/i.test(setup);
+      if (isCondition) {
+        return `<span class="title-setup">${phrased(setup)}</span><span class="title-main">${phrased(main)}</span>`;
+      }
+    }
+    return `<span class="title-main">${phrased(raw)}</span>`;
+  }
+
   function candidates() {
     if (!state.view) return [];
     const known = new Set([...state.view.candidates, ...state.view.kept].map((item) => item.id));
@@ -154,7 +189,7 @@
     const v = state.view;
     if (!v) return [];
     return [
-      ...v.kept.map((k) => ({ kind: k.kind, title: k.title, where: T.mine, path: k.file, by: "you" })),
+      ...v.kept.map((k) => ({ id: k.id, kind: k.kind, title: k.title, where: T.mine, path: k.file, rating: k.rating || null, by: "you" })),
       ...v.settled.map((s) => ({
         by: "agent",
         kind: s.kind,
@@ -163,6 +198,75 @@
         path: s.path,
       })),
     ];
+  }
+
+  function applyTypography(fontFamily, fontScale) {
+    const fam = ["sans", "kai", "serif", "mono"].includes(fontFamily) ? fontFamily : "sans";
+    const raw = Math.round(Number(fontScale) || 100);
+    const sc = Math.min(135, Math.max(85, raw));
+    state.meta.fontFamily = fam;
+    state.meta.fontScale = sc;
+    document.documentElement.dataset.font = fam;
+    document.documentElement.style.setProperty("--font-scale", (sc / 100).toFixed(3));
+  }
+
+  function closeFontPop() {
+    if (!state.fontPop) return;
+    state.fontPop = false;
+    if (el.fontPop) el.fontPop.hidden = true;
+    if (el.fontBtn) el.fontBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function renderFontPop() {
+    if (!el.fontPop || !el.fontBtn) return;
+    const fam = state.meta.fontFamily || "sans";
+    const sc = state.meta.fontScale || 100;
+    el.fontBtn.innerHTML = `${TYPE_AA}<span class="lbl">${esc(T.fontBtn)}</span>${sc !== 100 ? `<b class="font-scale-pill">${sc}%</b>` : ""}`;
+    el.fontBtn.title = T.fontHint;
+    el.fontBtn.setAttribute("aria-label", T.fontHint);
+    el.fontBtn.setAttribute("aria-expanded", String(Boolean(state.fontPop)));
+    el.fontPop.hidden = !state.fontPop;
+    if (!state.fontPop) return;
+    el.fontPop.setAttribute("aria-label", T.fontTitle);
+    const fams = T.fontFamilies || { sans: "Sans", kai: "Kai", serif: "Serif", mono: "Mono" };
+    el.fontPop.innerHTML = `
+      <div class="ep-title">${esc(T.fontFamilyLabel)}</div>
+      <div class="font-fam-grid">
+        ${["sans", "kai", "serif", "mono"]
+          .map(
+            (id) =>
+              `<button class="font-fam-btn is-${id}${fam === id ? " is-active" : ""}" type="button" data-set-font="${id}"><span>Aa</span><b>${esc(fams[id])}</b></button>`
+          )
+          .join("")}
+      </div>
+      <div class="ep-title ep-sub">${esc(T.fontScaleLabel)}</div>
+      <div class="font-scale-bar">
+        <button class="font-step-btn" type="button" data-step-scale="-5" aria-label="${esc(T.fontSmaller)}" ${sc <= 85 ? "disabled" : ""}>A-</button>
+        <input class="font-scale-slider" type="range" min="85" max="135" step="5" value="${sc}" aria-label="${esc(T.fontScaleLabel)}">
+        <button class="font-step-btn" type="button" data-step-scale="5" aria-label="${esc(T.fontLarger)}" ${sc >= 135 ? "disabled" : ""}>A+</button>
+        <button class="font-reset-btn" type="button" data-reset-scale="100" title="${esc(T.fontReset)}">${sc}%</button>
+      </div>`;
+  }
+
+  async function persistTypography(patch) {
+    const fam = patch.fontFamily || state.meta.fontFamily || "sans";
+    const sc = patch.fontScale != null ? patch.fontScale : state.meta.fontScale || 100;
+    applyTypography(fam, sc);
+    renderFontPop();
+    if (state.tab === "today" && state.view) renderOverview(state.view);
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem("dotjar.font", state.meta.fontFamily);
+        window.localStorage.setItem("dotjar.fontScale", String(state.meta.fontScale));
+      }
+    } catch {}
+    if (api.saveSettings) {
+      try {
+        await api.saveSettings({ fontFamily: state.meta.fontFamily, fontScale: state.meta.fontScale });
+      } catch (err) {
+        toast(errorText(err));
+      }
+    }
   }
 
   function reducedMotion() {
@@ -175,6 +279,53 @@
       onSaved: async () => {
         await refresh();
         if (projectsWorkbench && state.tab === "projects") projectsWorkbench.refresh();
+      },
+    });
+  }
+
+  function openTaste() {
+    if (!window.DotjarTaste || !api.taste) return;
+    window.DotjarTaste.openTaste(api, {
+      getT: () => T,
+      esc,
+      toast,
+      errorText,
+      onChanged: (nextView) => {
+        setView(nextView);
+        render();
+      },
+    });
+  }
+
+  async function decideLexiconTerm(entryOrId, status) {
+    if (!api.decideTerm) return false;
+    try {
+      const list = (state.view && state.view.lexicon) || [];
+      const item = typeof entryOrId === "string" ? list.find((t) => t.id === entryOrId) : entryOrId;
+      const nextView = await api.decideTerm(item || entryOrId, status);
+      setView(nextView);
+      if (status === "kept") state.bumpJar = true;
+      render();
+      if (item && status === "kept") toast(T.lexiconKeptToast(item.term));
+      else if (item && status === "known") toast(T.lexiconKnownToast(item.term));
+      return true;
+    } catch (err) {
+      toast(errorText(err));
+      return false;
+    }
+  }
+
+  function openTermById(id) {
+    if (!window.DotjarTaste || !state.view) return;
+    const entry = (state.view.lexicon || []).find((t) => t.id === id);
+    if (!entry) return;
+    window.DotjarTaste.openTerm(entry, {
+      getT: () => T,
+      esc,
+      onDecide: (cur, nextStatus) => decideLexiconTerm(cur, nextStatus),
+      onCopy: async (text) => {
+        await api.copy(text);
+        toast(T.copied);
       },
     });
   }
@@ -201,15 +352,15 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pause = (ms) => sleep(reducedMotion() ? 0 : ms);
 
-  function toast(text, undoId) {
-    state.toast = { text, undoId: undoId || null };
+  function toast(text, undoId, skipId, rateId) {
+    state.toast = { text, undoId: undoId || null, skipId: skipId || null, rateId: rateId || null };
     clearTimeout(toastTimer);
     toastTimer = setTimeout(
       () => {
         state.toast = null;
         renderStatus();
       },
-      undoId ? 7000 : 2600
+      undoId ? 7500 : 2600
     );
     renderStatus();
   }
@@ -247,10 +398,20 @@
     if (state.bumpJar) el.library.querySelector("b") && el.library.querySelector("b").classList.add("is-bumped");
     state.bumpJar = false;
     renderRestButton();
+    renderFontPop();
     if (el.lang) {
       el.lang.innerHTML = `${GLOBE}<span>${esc(T.langToggle)}</span>`;
       el.lang.title = T.langHint;
       el.lang.setAttribute("aria-label", T.langHint);
+    }
+    if (el.taste) {
+      const canTaste = Boolean(api.taste && window.DotjarTaste);
+      el.taste.hidden = !canTaste;
+      if (canTaste) {
+        const rulesCount = (v && v.taste && v.taste.rulesCount) || 0;
+        el.taste.innerHTML = `${TUNER}<span class="lbl">${esc(T.tasteBtn(0))}</span>${rulesCount ? `<b class="taste-count">${rulesCount}</b>` : ""}`;
+        el.taste.title = T.tasteTitle;
+      }
     }
     if (el.settings) {
       const canSet = Boolean(api.settings && window.DotjarSettings);
@@ -513,6 +674,80 @@
     const from = cur.projects && cur.projects.length ? T.from(cur.projects) : "";
     // A card left over from an earlier day says so.
     const carried = cur.day && cur.day !== v.day ? T.leftFrom(cur.day, dayOffset(v.todayKey || v.day, -1)) : "";
+    const isEditing = !cur.preview && state.editingCardId === cur.id;
+    const ed = state.cardDrafts.get(cur.id) || { title: cur.title, payoff: cur.payoff || "", draft: cur.draft || "" };
+    const hasEdits =
+      ed.title.trim() !== cur.title ||
+      ed.payoff.trim() !== (cur.payoff || "") ||
+      ed.draft.trim() !== String(cur.draft || "").trim();
+    const shownTitle = ed.title.trim() || cur.title;
+    const shownPayoff = ed.payoff.trim();
+    const shownDraft = ed.draft.trim() || cur.draft;
+
+    const cardBodyHtml = isEditing
+      ? `<div class="card-editor" data-card-editor="${esc(cur.id)}">
+          <input class="sf-input card-edit-title" type="text" data-card-field="title" value="${esc(ed.title)}" placeholder="${esc(T.cardEditTitlePh)}">
+          <input class="sf-input card-edit-payoff" type="text" data-card-field="payoff" value="${esc(ed.payoff)}" placeholder="${esc(T.cardEditPayoffPh)}">
+          <textarea class="sf-input sf-textarea syn-textarea card-edit-draft" rows="9" data-card-field="draft">${esc(ed.draft)}</textarea>
+        </div>`
+      : `<h2 class="card-title${shownTitle.length > 26 ? " is-long" : ""}">${formatCardTitle(shownTitle)}</h2>
+         ${shownPayoff ? `<p class="payoff"><b>${esc(T.usefulWhen)}</b><span>${esc(shownPayoff)}</span></p>` : ""}
+         <div class="md" tabindex="0">${(renderCardMarkdown || renderMarkdown)(shownDraft, {
+           payoff: shownPayoff,
+           lang: T.lang,
+           copyLabel: T.cardCopySnippet,
+           episodeLabel: T.cardEpisode,
+           unverifiedLabel: T.cardUnverified,
+         })}</div>`;
+
+    const curScore = (cur.rating && cur.rating.score) || 0;
+    const curTags = (cur.rating && Array.isArray(cur.rating.tags) && cur.rating.tags) || [];
+    const feedbackBar =
+      !cur.preview && !isEditing
+        ? `<div class="card-feedback">
+            <div class="pos-feedback">
+              <span>${esc(T.rateLabel)}</span>
+              <span class="rate-gems" role="group" aria-label="${esc(T.rateLabel)}">
+                ${[1, 2, 3, 4, 5]
+                  .map(
+                    (n) =>
+                      `<button class="rate-gem${curScore >= n ? " is-lit" : ""}${curScore === n ? " is-exact" : ""}" type="button" data-rate-score="${n}" title="${esc(
+                        T.rateScoreTitle(n)
+                      )}" aria-label="${esc(T.rateScoreTitle(n))}">◆</button>`
+                  )
+                  .join("")}
+              </span>
+              ${
+                T.posTags
+                  ? ["spot_on", "novel", "actionable"]
+                      .map(
+                        (tag) =>
+                          `<button class="pos-chip${curTags.includes(tag) ? " is-on" : ""}" type="button" data-rate-tag="${tag}">${esc(T.posTags[tag])}</button>`
+                      )
+                      .join("")
+                  : ""
+              }
+            </div>
+            ${
+              T.skipReasons
+                ? `<div class="skip-reasons">
+                    <span>${esc(T.skipWhy)}</span>
+                    ${["known", "narrow", "vague", "off"]
+                      .map((r) => `<button class="skip-chip" type="button" data-skip-reason="${r}">${esc(T.skipReasons[r])}</button>`)
+                      .join("")}
+                  </div>`
+                : ""
+            }
+          </div>`
+        : "";
+
+    const keepLabel = cur.preview
+      ? state.phase === "distilling"
+        ? T.previewWait
+        : T.previewIncomplete
+      : hasEdits
+        ? T.cardKeepEdited
+        : T.keep;
 
     el.stage.innerHTML = `
       <div class="aura" data-kind="${esc(cur.kind)}"></div>
@@ -526,11 +761,11 @@
           <span class="from">${esc(from)}</span>
           ${pips}
         </header>
-        <h2 class="card-title${cur.title.length > 26 ? " is-long" : ""}">${phrased(cur.title)}</h2>
-        ${cur.payoff ? `<p class="payoff"><b>${esc(T.usefulWhen)}</b>${esc(cur.payoff)}</p>` : ""}
-        <div class="md" tabindex="0">${renderMarkdown(cur.draft)}</div>
+        ${cardBodyHtml}
+        ${feedbackBar}
         <footer class="card-foot">
-          <button class="btn primary" type="button" data-act="keep" ${cur.preview ? "disabled" : ""}>${esc(cur.preview ? (state.phase === "distilling" ? T.previewWait : T.previewIncomplete) : T.keep)} <kbd>↵</kbd></button>
+          <button class="btn primary" type="button" data-act="keep" ${cur.preview ? "disabled" : ""}>${esc(keepLabel)} <kbd>↵</kbd></button>
+          ${!cur.preview ? `<button class="btn" type="button" data-act="toggleCardEdit">${esc(isEditing ? T.cardPreview : T.cardEdit)}</button>` : ""}
           <button class="btn" type="button" data-act="skip" ${cur.preview ? "disabled" : ""}>${esc(T.skip)} <kbd>⌫</kbd></button>
           <button class="btn" type="button" data-act="copy">${esc(T.copy)} <kbd>C</kbd></button>
           <span class="dest" title="${esc(v.depositDir)}">${esc(T.savesTo(shortPath(v.depositDir)))}<button class="link" type="button" data-act="dest">${esc(T.change)}</button></span>
@@ -562,11 +797,25 @@
           ${rows
             .map(
               (r) => `
-            <li><button class="row${r.by === "agent" ? " by-agent" : ""}" type="button" data-kind="${esc(r.kind)}"${r.path ? ` data-path="${esc(r.path)}"` : ""} title="${esc(T.openLib(T))}">
-              <i class="dot"></i>
-              <span class="row-title">${esc(r.title)}</span>
-              <span class="row-where">${esc(r.where)}</span>
-            </button></li>`
+            <li class="settled-item">
+              <button class="row${r.by === "agent" ? " by-agent" : ""}" type="button" data-kind="${esc(r.kind)}"${r.path ? ` data-path="${esc(r.path)}"` : ""} title="${esc(T.openLib(T))}">
+                <i class="dot"></i>
+                <span class="row-title">${esc(r.title)}</span>
+                <span class="row-where">${esc(r.where)}</span>
+              </button>
+              ${
+                r.by === "you" && r.id
+                  ? `<span class="settled-rate" data-rate-target="${esc(r.id)}">${[1, 2, 3, 4, 5]
+                      .map((n) => {
+                        const sc = (r.rating && r.rating.score) || 0;
+                        return `<button class="rate-gem${sc >= n ? " is-lit" : ""}${sc === n ? " is-exact" : ""}" type="button" data-settled-score="${n}" data-item-id="${esc(
+                          r.id
+                        )}" title="${esc(T.rateScoreTitle(n))}" aria-label="${esc(T.rateScoreTitle(n))}">◆</button>`;
+                      })
+                      .join("")}</span>`
+                  : ""
+              }
+            </li>`
             )
             .join("")}
         </ul>
@@ -583,8 +832,31 @@
     const v = state.view;
     if (state.toast) {
       el.status.className = "status is-toast";
+      const reasonPills =
+        state.toast.skipId && T.skipReasons
+          ? `<span class="toast-reasons">${["known", "narrow", "vague", "off"]
+              .map((r) => `<button class="skip-chip" type="button" data-toast-reason="${r}" data-skip-id="${esc(state.toast.skipId)}">${esc(T.skipReasons[r])}</button>`)
+              .join("")}</span>`
+          : "";
+      const ratePills =
+        state.toast.rateId && T.posTags
+          ? `<span class="toast-reasons"><span class="toast-ask">${esc(T.rateToastAsk)}</span>${[4, 5]
+              .map(
+                (n) =>
+                  `<button class="pos-chip" type="button" data-toast-score="${n}" data-rate-id="${esc(state.toast.rateId)}">★${n}</button>`
+              )
+              .join("")}${["spot_on", "novel", "actionable"]
+              .map(
+                (tag) =>
+                  `<button class="pos-chip" type="button" data-toast-pos="${tag}" data-rate-id="${esc(state.toast.rateId)}">${esc(T.posTags[tag])}</button>`
+              )
+              .join("")}</span>`
+          : "";
       el.status.innerHTML =
-        `<span>${esc(state.toast.text)}</span>` + (state.toast.undoId ? `<button class="link" type="button" data-act="undo">${esc(T.undo)}</button><kbd>Z</kbd>` : "");
+        `<span>${esc(state.toast.text)}</span>` +
+        reasonPills +
+        ratePills +
+        (state.toast.undoId ? `<button class="link" type="button" data-act="undo">${esc(T.undo)}</button><kbd>Z</kbd>` : "");
       return;
     }
     el.status.className = "status";
@@ -651,7 +923,7 @@
     return `<div class="fishing" aria-hidden="true"><svg viewBox="0 0 320 84">
       <g class="f-dust">${dust}</g>
       <g class="f-catch">${stars}</g>
-      <g class="f-net"><path class="f-pole" d="M0 -48V-6"/><ellipse class="f-hoop" rx="17" ry="6"/><path class="f-mesh" d="M-17 0Q-13 19 0 21Q13 19 17 0M-9 5Q-6 16 0 21M9 5Q6 16 0 21M0 6V21M-15 9H15"/></g>
+      <g class="f-net"><path class="f-pole" d="M0 -24V-11M0 11V24"/><polygon class="f-hoop" points="0,-10 9,0 0,10 -9,0"/><circle class="f-mesh" r="16"/></g>
     </svg></div>`;
   }
 
@@ -686,6 +958,7 @@
       if (projectsWorkbench) foot += ` <button class="btn" type="button" data-act="projects">${esc(T.openProjectsCta)} <kbd>2</kbd></button>`;
     }
     const growth = renderGrowth(v);
+    const lexiconBar = renderLexiconStrip(v);
     const needsConfig = ["NO_CLI", "NO_CODEX", "NO_API"].includes(state.errorCode) && api.settings && window.DotjarSettings;
     const errBanner = state.error
       ? `<div class="error-banner" role="alert"><span>${esc(state.error)}</span>${
@@ -703,13 +976,14 @@
       <button class="link" type="button" data-act="overviewNext" ${page.current === page.pages - 1 ? "disabled" : ""}>${esc(T.overviewNext)}</button>
     </nav>` : "";
     const fresh = candidates().filter((item) => item.preview);
-    const arrivingCards = fresh.length ? `<div class="arriving-cards"><span>${esc(T.previewLabel)}</span>${fresh.map((item) => `<button class="link" type="button" data-act="preview" data-preview-id="${esc(item.id)}">✦ ${esc(item.title)}</button>`).join("")}</div>` : "";
+    const arrivingCards = fresh.length ? `<div class="arriving-cards"><span>${esc(T.previewLabel)}</span>${fresh.map((item) => `<button class="link" type="button" data-act="preview" data-preview-id="${esc(item.id)}">◆ ${esc(item.title)}</button>`).join("")}</div>` : "";
     el.stage.innerHTML = `
       <section class="overview">
         ${v.tasksAreRough ? `<p class="epigraph">${esc(T.epigraph)}</p>` : ""}
         <h2 class="overview-title">${esc(title)}</h2>
         ${errBanner}
         ${growth}
+        ${lexiconBar}
         ${arrivingCards}
         <div class="overview-guide"><span>${esc(T.overviewHint)}</span>
           <details class="overview-legend"><summary>${esc(T.overviewLegend)}</summary><div class="overview-key">${key}</div></details>
@@ -735,6 +1009,37 @@
       reducedMotion,
       isResting: () => !el.rest.hidden,
     });
+  }
+
+  function renderLexiconStrip(v) {
+    const list = !v.tasksAreRough && Array.isArray(v.lexicon) ? v.lexicon : [];
+    if (!list.length) return "";
+    const visible = list.filter((t) => t.status !== "known");
+    const knownCount = list.length - visible.length;
+    const chips = visible
+      .map((t) => {
+        const isKept = t.status === "kept";
+        return `<span class="lex-chip${isKept ? " is-kept" : ""}">
+          <span class="lex-chip-dom">${esc(t.domain)}</span>
+          <button class="lex-chip-btn" type="button" data-act="openTerm" data-term-id="${esc(t.id)}">
+            <b>${esc(t.term)}</b>${t.en && t.en !== t.term ? `<em>${esc(t.en)}</em>` : ""}
+          </button>
+          ${
+            isKept
+              ? `<span class="lex-chip-ok" title="${esc(T.lexiconKept)}">✓</span>`
+              : `<button class="lex-chip-act" type="button" data-act="keepTerm" data-term-id="${esc(t.id)}" title="${esc(T.lexiconKeep)}" aria-label="${esc(T.lexiconKeep)}">+</button>
+                 <button class="lex-chip-act is-x" type="button" data-act="knowTerm" data-term-id="${esc(t.id)}" title="${esc(T.lexiconKnow)}" aria-label="${esc(T.lexiconKnow)}">×</button>`
+          }
+        </span>`;
+      })
+      .join("");
+    const knownLink = knownCount
+      ? `<button class="link lex-known-link" type="button" data-act="taste">${esc(T.lexiconKnownCount(knownCount))}</button>`
+      : "";
+    return `<div class="lex-strip">
+      <span class="lex-strip-head">${esc(T.lexiconHead)}</span>
+      <div class="lex-strip-list">${chips}${knownLink}</div>
+    </div>`;
   }
 
   function renderGrowth(v) {
@@ -1187,7 +1492,16 @@
     }
     try {
       const [meta, v, running] = await Promise.all([api.meta(), api.today(state.pick || "auto"), api.distilling()]);
+      let storedFont = "";
+      let storedScale = 0;
+      try {
+        if (window.localStorage) {
+          storedFont = window.localStorage.getItem("dotjar.font") || "";
+          storedScale = Number(window.localStorage.getItem("dotjar.fontScale")) || 0;
+        }
+      } catch {}
       state.meta = meta;
+      applyTypography(params.get("font") || meta.fontFamily || storedFont || "sans", Number(params.get("scale")) || meta.fontScale || storedScale || 100);
       // An explicit language wins; "auto" leaves it to the browser's own.
       const lang = params.get("lang") || window.DotjarWords.language(meta.language) || navigator.language;
       T = window.DotjarWords.copy(lang, params.get("words") || meta.wording, v.daysBack, v.day);
@@ -1264,9 +1578,45 @@
     toast(T.restartFail);
   }
 
+  function syncCardEditor() {
+    const box = el.stage.querySelector("[data-card-editor]");
+    if (!box) return;
+    const id = box.dataset.cardEditor;
+    if (!id) return;
+    const prev = state.cardDrafts.get(id) || {};
+    const titleEl = box.querySelector('[data-card-field="title"]');
+    const payoffEl = box.querySelector('[data-card-field="payoff"]');
+    const draftEl = box.querySelector('[data-card-field="draft"]');
+    state.cardDrafts.set(id, {
+      title: titleEl ? titleEl.value : prev.title || "",
+      payoff: payoffEl ? payoffEl.value : prev.payoff || "",
+      draft: draftEl ? draftEl.value : prev.draft || "",
+    });
+  }
+
+  function toggleCardEdit() {
+    const cur = focused();
+    if (!cur || cur.preview || state.tab !== "open") return;
+    if (state.editingCardId === cur.id) {
+      syncCardEditor();
+      state.editingCardId = null;
+    } else {
+      if (!state.cardDrafts.has(cur.id)) {
+        state.cardDrafts.set(cur.id, { title: cur.title, payoff: cur.payoff || "", draft: cur.draft || "" });
+      }
+      state.editingCardId = cur.id;
+    }
+    renderStage();
+    if (state.editingCardId === cur.id) {
+      el.stage.querySelector('[data-card-field="draft"]')?.focus();
+    }
+  }
+
   function go(delta) {
     const list = candidates();
     if (state.tab !== "open" || list.length < 2 || state.busy) return;
+    syncCardEditor();
+    state.editingCardId = null;
     const i = Math.max(0, list.findIndex((c) => c.id === state.focusId));
     const next = Math.min(list.length - 1, Math.max(0, i + delta));
     if (next === i) return;
@@ -1364,18 +1714,37 @@
     star.remove();
   }
 
-  async function decide(verb) {
+  async function decide(verb, reason) {
     const cur = focused();
     if (!cur || cur.preview || state.busy || state.tab !== "open") return;
+    syncCardEditor();
     state.busy = true;
     const card = el.stage.querySelector(".card");
     const list = candidates();
     const i = list.indexOf(cur);
     const next = list[i + 1] || list[i - 1] || null;
+    const draftOverride = state.cardDrafts.get(cur.id);
+    const edits =
+      verb === "keep" &&
+      draftOverride &&
+      (draftOverride.title.trim() !== cur.title ||
+        draftOverride.payoff.trim() !== (cur.payoff || "") ||
+        draftOverride.draft.trim() !== String(cur.draft || "").trim())
+        ? {
+            title: draftOverride.title.trim() || cur.title,
+            payoff: draftOverride.payoff.trim(),
+            draft: draftOverride.draft.trim() || cur.draft,
+          }
+        : undefined;
     try {
       if (card) card.classList.add(verb === "keep" ? "is-kept" : "is-skipped");
-      const [v] = await Promise.all([verb === "keep" ? api.keep(cur.id) : api.skip(cur.id), verb === "keep" ? dropDot(cur.kind) : pause(220)]);
+      const [v] = await Promise.all([
+        verb === "keep" ? api.keep(cur.id, edits) : api.skip(cur.id, reason || undefined),
+        verb === "keep" ? dropDot(cur.kind) : pause(220),
+      ]);
       const from = measureDeck();
+      state.editingCardId = null;
+      state.cardDrafts.delete(cur.id);
       state.focusId = next ? next.id : null;
       if (verb === "keep") state.bump = state.bumpJar = true;
       setView(v);
@@ -1384,18 +1753,66 @@
       if (!reducedMotion() && state.tab === "open") glideDeck({ ...from, card: null }, list[i + 1] ? 1 : -1);
       if (verb === "keep") {
         const kept = v.kept.find((k) => k.id === cur.id);
-        // Some stars are worth a word: the first, and every round number after.
         const total = v.jar ? v.jar.total : 0;
         const marked = total === 1 ? T.jarFirst : [10, 25, 50, 100, 200, 300, 500, 1000].includes(total) ? T.jarNth(total) : "";
-        toast(marked || T.keptTo(shortPath((kept && kept.fileLabel) || v.depositDir, 60)), cur.id);
+        const alreadyRated = Boolean(kept && kept.rating && (kept.rating.score || (kept.rating.tags && kept.rating.tags.length)));
+        toast(marked || T.keptTo(shortPath((kept && kept.fileLabel) || v.depositDir, 60)), cur.id, null, alreadyRated ? null : cur.id);
+      } else if (reason && T.skipReasons && T.skipReasons[reason]) {
+        toast(T.skipReasonSaved(T.skipReasons[reason]), cur.id);
       } else {
-        toast(T.skipped, cur.id);
+        toast(T.skipped, cur.id, cur.id);
       }
     } catch (err) {
       render();
       toast(errorText(err));
     } finally {
       state.busy = false;
+    }
+  }
+
+  async function applyItemRating(itemId, patch, showToast = false) {
+    if (!itemId || !api.rateItem) return;
+    const all = state.view ? [...(state.view.candidates || []), ...(state.view.kept || [])] : [];
+    const target = all.find((x) => x.id === itemId);
+    const prev = (target && target.rating) || { score: 0, tags: [] };
+    let score = prev.score || 0;
+    let tags = Array.isArray(prev.tags) ? [...prev.tags] : [];
+    if (patch.score != null) {
+      score = patch.toggle && score === patch.score ? 0 : patch.score;
+    }
+    if (patch.tag) {
+      if (tags.includes(patch.tag)) tags = tags.filter((t) => t !== patch.tag);
+      else {
+        tags.push(patch.tag);
+        if (!score) score = 5;
+      }
+    }
+    try {
+      const v = await api.rateItem(itemId, { score, tags });
+      setView(v);
+      renderBar();
+      renderStage();
+      if (showToast && (score || tags.length)) {
+        const tagLabels = tags.map((t) => (T.posTags && T.posTags[t]) || t).join(" · ");
+        toast(T.rateSaved(score, tagLabels), itemId);
+      } else {
+        renderStatus();
+      }
+    } catch (err) {
+      toast(errorText(err));
+    }
+  }
+
+  async function tagRecentSkip(skipId, reason) {
+    if (!skipId || !reason) return;
+    try {
+      const v = await api.skip(skipId, reason);
+      setView(v);
+      renderBar();
+      const label = (T.skipReasons && T.skipReasons[reason]) || reason;
+      toast(T.skipReasonSaved(label), skipId);
+    } catch (err) {
+      toast(errorText(err));
     }
   }
 
@@ -1419,7 +1836,11 @@
   async function copyDraft() {
     const cur = focused();
     if (!cur || state.tab !== "open") return;
-    await api.copy(`# ${cur.title}\n\n${cur.draft}\n`);
+    syncCardEditor();
+    const ed = state.cardDrafts.get(cur.id);
+    const title = (ed && ed.title.trim()) || cur.title;
+    const draft = (ed && ed.draft.trim()) || cur.draft;
+    await api.copy(`# ${title}\n\n${draft}\n`);
     toast(T.copied);
   }
 
@@ -1725,9 +2146,11 @@
       el.stage.querySelector(".growth-toggle")?.focus({ preventScroll: true });
     },
     keep: () => decide("keep"),
+    toggleCardEdit,
     skip: () => decide("skip"),
     copy: copyDraft,
     undo,
+    taste: openTaste,
     preview: (id) => {
       const item = candidates().find((candidate) => candidate.preview && (!id || candidate.id === id));
       if (item) { state.focusId = item.id; state.tab = "open"; render(); }
@@ -1749,17 +2172,61 @@
 
   // -------------------------------------------------------------- events
 
+  el.stage.addEventListener("input", (e) => {
+    if (e.target.matches("[data-card-field]")) syncCardEditor();
+  });
+
   el.stage.addEventListener("change", (e) => {
     if (e.target.matches(".growth-check")) readGrowth(e.target);
     if (projectsWorkbench && state.tab === "projects") projectsWorkbench.onChange(e);
   });
 
   document.addEventListener("click", async (e) => {
+    const toastReason = e.target.closest("[data-toast-reason]");
+    if (toastReason) {
+      e.stopPropagation();
+      return void tagRecentSkip(toastReason.dataset.skipId, toastReason.dataset.toastReason);
+    }
+    const toastScore = e.target.closest("[data-toast-score]");
+    if (toastScore) {
+      e.stopPropagation();
+      return void applyItemRating(toastScore.dataset.rateId, { score: Number(toastScore.dataset.toastScore) }, true);
+    }
+    const toastPos = e.target.closest("[data-toast-pos]");
+    if (toastPos) {
+      e.stopPropagation();
+      return void applyItemRating(toastPos.dataset.rateId, { tag: toastPos.dataset.toastPos }, true);
+    }
+    const rateScoreBtn = e.target.closest("[data-rate-score]");
+    if (rateScoreBtn && focused()) {
+      return void applyItemRating(focused().id, { score: Number(rateScoreBtn.dataset.rateScore), toggle: true }, false);
+    }
+    const rateTagBtn = e.target.closest("[data-rate-tag]");
+    if (rateTagBtn && focused()) {
+      return void applyItemRating(focused().id, { tag: rateTagBtn.dataset.rateTag }, false);
+    }
+    const settledScoreBtn = e.target.closest("[data-settled-score]");
+    if (settledScoreBtn) {
+      return void applyItemRating(settledScoreBtn.dataset.itemId, { score: Number(settledScoreBtn.dataset.settledScore), toggle: true }, true);
+    }
+    const copySnippetBtn = e.target.closest("[data-copy-snippet]");
+    if (copySnippetBtn) {
+      await api.copy(copySnippetBtn.dataset.copySnippet);
+      toast(T.copied);
+      return;
+    }
+    const skipChip = e.target.closest("[data-skip-reason]");
+    if (skipChip) {
+      return void decide("skip", skipChip.dataset.skipReason);
+    }
     if (projectsWorkbench && state.tab === "projects" && el.stage.contains(e.target)) {
       if (await projectsWorkbench.handleClick(e)) return;
     }
     const act = e.target.closest("[data-act]");
     if (act && act.dataset.act === "task") return void openTask(Number(act.dataset.index));
+    if (act && act.dataset.act === "openTerm") return void openTermById(act.dataset.termId);
+    if (act && act.dataset.act === "keepTerm") return void decideLexiconTerm(act.dataset.termId, "kept");
+    if (act && act.dataset.act === "knowTerm") return void decideLexiconTerm(act.dataset.termId, "known");
     if (act && act.dataset.act === "preview") return void actions.preview(act.dataset.previewId);
     if (act && act.dataset.act === "dot") return void openDot(act.dataset.id);
     if (act && act.dataset.act === "applied") return void openApplied(Number(act.dataset.n));
@@ -1784,11 +2251,13 @@
   el.close.addEventListener("click", () => api.hide());
   el.library.addEventListener("click", openLibrary);
   if (el.lang) el.lang.addEventListener("click", toggleLanguage);
+  if (el.taste) el.taste.addEventListener("click", openTaste);
   if (el.settings) el.settings.addEventListener("click", openSettings);
   el.date.addEventListener("click", (e) => {
     e.stopPropagation();
     closeRestPop();
     closeEnginePop();
+    closeFontPop();
     if (state.cal.open) closeCal();
     else openCal();
   });
@@ -1801,11 +2270,51 @@
     closeCal();
     closeRestPop();
     closeEnginePop();
+    closeFontPop();
   });
+  if (el.fontBtn && el.fontPop) {
+    el.fontBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeCal();
+      closeRestPop();
+      closeEnginePop();
+      state.fontPop = !state.fontPop;
+      renderFontPop();
+    });
+    el.fontPop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const famBtn = e.target.closest("[data-set-font]");
+      if (famBtn) return void persistTypography({ fontFamily: famBtn.dataset.setFont });
+      const stepBtn = e.target.closest("[data-step-scale]");
+      if (stepBtn) {
+        const nextSc = Math.min(135, Math.max(85, (state.meta.fontScale || 100) + Number(stepBtn.dataset.stepScale)));
+        return void persistTypography({ fontScale: nextSc });
+      }
+      const rstBtn = e.target.closest("[data-reset-scale]");
+      if (rstBtn) return void persistTypography({ fontScale: 100 });
+    });
+    el.fontPop.addEventListener("input", (e) => {
+      if (!e.target.matches(".font-scale-slider")) return;
+      const sc = Number(e.target.value);
+      applyTypography(state.meta.fontFamily, sc);
+      const rst = el.fontPop.querySelector("[data-reset-scale]");
+      if (rst) rst.textContent = `${state.meta.fontScale}%`;
+      if (el.fontBtn) {
+        const pill = el.fontBtn.querySelector(".font-scale-pill");
+        if (sc === 100 && pill) pill.remove();
+        else if (sc !== 100 && pill) pill.textContent = `${sc}%`;
+      }
+    });
+    el.fontPop.addEventListener("change", (e) => {
+      if (!e.target.matches(".font-scale-slider")) return;
+      persistTypography({ fontScale: Number(e.target.value) });
+    });
+  }
   el.restBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     closeCal();
     closeEnginePop();
+    closeFontPop();
     rest.pop = !rest.pop;
     renderRestPop();
     renderRestButton();
@@ -1885,15 +2394,31 @@
       return;
     }
     if (state.enginePop) {
-      if (e.key === "Escape") closeEnginePop();
+      if (e.key === "Escape") {
+        closeEnginePop();
+        el.engine?.focus();
+      }
+      return;
+    }
+    if (state.fontPop) {
+      if (e.key === "Escape") {
+        closeFontPop();
+        el.fontBtn?.focus();
+      }
       return;
     }
     if (rest.pop) {
-      if (e.key === "Escape") closeRestPop();
+      if (e.key === "Escape") {
+        closeRestPop();
+        el.restBtn?.focus();
+      }
       return;
     }
     if (state.cal.open) {
-      if (e.key === "Escape") closeCal();
+      if (e.key === "Escape") {
+        closeCal();
+        el.date?.focus();
+      }
       return; // while the calendar is open, it has the keyboard
     }
     const active = document.activeElement;

@@ -55,7 +55,7 @@ function inWindow(ts, win) {
 // ---------------------------------------------------------------- Claude Code
 
 const CLAUDE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
-const INJECTED_BLOCKS = /<(system-reminder|ide_opened_file|ide_selection|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|in-app-browser-context|app-context|environment_context)\b[^>]*>[\s\S]*?<\/\1>/g;
+const INJECTED_BLOCKS = /<(system-reminder|system-notice|ide_opened_file|ide_selection|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|in-app-browser-context|app-context|environment_context)\b[^>]*>[\s\S]*?<\/\1>/g;
 
 // Codex asks its questions in its own UI; the answers come back as JSON.
 const QUESTION_REPLY = /<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>/g;

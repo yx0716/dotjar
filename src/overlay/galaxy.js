@@ -4,7 +4,7 @@
 // Standalone zero-build module used by overlay.js and importable by node --test.
 
 (function (root) {
-  const STAR = "M0,-1 C0.07,-0.28 0.28,-0.07 1,0 C0.28,0.07 0.07,0.28 0,1 C-0.07,0.28 -0.28,0.07 -1,0 C-0.28,-0.07 -0.07,-0.28 0,-1 Z";
+  const STAR = "M0,-1 L0.78,0 L0,1 L-0.78,0 Z";
 
   const SPECK_LIGHT = [
     ["white", "#fff"],
@@ -22,9 +22,7 @@
     const f = (n) => n.toFixed(1);
     const tone = ["white", "white", "white", "cool", "warm"][Math.floor(rnd() * 5)];
     const level = Math.floor(rnd() * 3);
-    const twinkles = rnd() < 0.16 ? " tw" : "";
-    const glint = level === 2 && heart > 1.15 ? `<path class="glint" d="${STAR}" transform="translate(${f(x)} ${f(y)}) scale(${f(heart * 2.8)})"/>` : "";
-    return `<g class="s${level}${twinkles}"><circle cx="${f(x)}" cy="${f(y)}" r="${f(heart * 3.4)}" fill="url(#speck-${tone})"/>${glint}</g>`;
+    return `<g class="s${level}"><circle cx="${f(x)}" cy="${f(y)}" r="${f(heart * 3.2)}" fill="url(#speck-${tone})"/></g>`;
   }
 
   function riverTints() {
@@ -739,25 +737,15 @@
     g.scale(dpr, dpr);
     let seed = 20261110;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const count = Math.round((w * h) / 5200);
+    const count = Math.round((w * h) / 22000);
     for (let i = 0; i < count; i++) {
-      const tint = rnd();
-      const alpha = 0.2 + rnd() * 0.62;
-      g.fillStyle = tint < 0.1 ? `rgba(255,222,186,${alpha})` : tint < 0.3 ? `rgba(176,204,255,${alpha})` : `rgba(255,255,255,${alpha})`;
+      const alpha = 0.05 + rnd() * 0.16;
+      g.fillStyle = rnd() < 0.4 ? `rgba(176,204,255,${alpha})` : `rgba(232,242,255,${alpha})`;
       g.beginPath();
-      g.arc(rnd() * w, rnd() * h, 0.35 + Math.pow(rnd(), 3) * 1.2, 0, Math.PI * 2);
+      g.arc(rnd() * w, rnd() * h, 0.35 + Math.pow(rnd(), 3) * 0.85, 0, Math.PI * 2);
       g.fill();
     }
-    if (near && !near.childElementCount) {
-      for (let i = 0; i < 16; i++) {
-        const star = document.createElement("i");
-        star.style.left = `${(rnd() * 100).toFixed(2)}%`;
-        star.style.top = `${(rnd() * 100).toFixed(2)}%`;
-        star.style.setProperty("--d", `${(3 + rnd() * 4).toFixed(1)}s`);
-        star.style.setProperty("--t", `${(-rnd() * 6).toFixed(1)}s`);
-        near.appendChild(star);
-      }
-    }
+    if (near && near.childElementCount) near.replaceChildren();
   }
 
   const api = { STAR, minutesOf, hhmmOf, drawGalaxy, drawGalaxyTall, paintSky };

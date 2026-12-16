@@ -117,6 +117,45 @@
         next: "交代性能上的事，先给基线数字和目标数字",
         applied: [{ title: "迁移脚本里不许直接删列", how: "拦下了 agent 写的那条删列语句", file: "" }],
       },
+      lexicon: [
+        {
+          id: "lx_demo_1",
+          domain: "缓存与性能工程",
+          term: "耗时加权命中率",
+          en: "Cost-Weighted Hit Rate",
+          contrast: "请求次数命中率 (Count-Based Hit Rate)",
+          bridge: "你问「命中率 91% 为什么数据库耗时没降」——高频廉价请求稀释了次数口径，按基线耗时加权才能度量真实卸载量。",
+          promptHandle: "请同时统计请求次数命中率与耗时加权命中率（被拦截请求基线耗时之和 / 总基线耗时），确认慢查询子集是否真正命中。",
+          projects: ["web/console"],
+          status: "open",
+        },
+        {
+          id: "lx_demo_2",
+          domain: "分布式一致性",
+          term: "调用方锚定幂等键",
+          en: "Caller-Anchored Idempotency Key",
+          contrast: "服务端入口流水号 (Ingress Request ID)",
+          bridge: "超时重试处于调用方未知对端结果的窗口，只有客户端首次签发并落库唯一约束的键才能跨重试绑定同一意图。",
+          promptHandle: "写接口按调用方生成的 Idempotency-Key 建立存储唯一约束，并区分网络重发与参数变更的新意图（409 Conflict）。",
+          projects: ["billing/ledger", "gateway"],
+          status: "kept",
+        },
+        {
+          id: "lx_demo_3",
+          domain: "数据库演进",
+          term: "扩张—收缩迁移",
+          en: "Expand-and-Contract Migration",
+          contrast: "停机原地变更 (In-Place Destructive DDL)",
+          bridge: "你坚持「先加可空列、双写回填后再收紧约束」，对应滚动发布下新旧实例并存的无锁模式演进。",
+          promptHandle: "按 Expand-and-Contract 拆分为「加可空列 → 双读双写 → 限速游标回填 → 收紧约束」四步，并先给出每步回滚 SQL。",
+          projects: ["billing/ledger"],
+          status: "open",
+        },
+      ],
+      tasteRules: [
+        { id: "tr_demo_1", text: "跳过常规命令参数与单点语法细节，优先提炼跨实例并发与滚动发布边界", source: "learned", pinned: false },
+        { id: "tr_demo_2", text: "性能相关经验必须给出量化判据口径，拒绝「加缓存/建索引」式空泛建议", source: "manual", pinned: true },
+      ],
       // What the stretch before a rest held.
       recap: {
         from: "15:50",
@@ -372,6 +411,45 @@
         next: "For performance work, give a baseline and a target up front",
         applied: [{ title: "Migrations never drop a column directly", how: "it stopped the agent's DROP COLUMN", file: "" }],
       },
+      lexicon: [
+        {
+          id: "lx_demo_1",
+          domain: "Caching & Performance",
+          term: "Cost-Weighted Hit Rate",
+          en: "Cost-Weighted Hit Rate",
+          contrast: "Count-Based Hit Rate",
+          bridge: "You asked why a 91% hit rate left database time flat: cheap unfiltered reads dominated request counts while 3s scans missed.",
+          promptHandle: "Report both count-based hit rate and cost-weighted hit rate (cached baseline latency sum / total baseline latency) on the slow query subset.",
+          projects: ["web/console"],
+          status: "open",
+        },
+        {
+          id: "lx_demo_2",
+          domain: "Distributed Consistency",
+          term: "Caller-Anchored Idempotency Key",
+          en: "Caller-Anchored Idempotency Key",
+          contrast: "Server Ingress Request ID",
+          bridge: "Retries happen when the caller never saw a response; only a client-minted key backed by a unique constraint binds retries to one intent.",
+          promptHandle: "Enforce a unique constraint on a caller-supplied Idempotency-Key and return 409 Conflict if the same key arrives with mutated parameters.",
+          projects: ["billing/ledger", "gateway"],
+          status: "kept",
+        },
+        {
+          id: "lx_demo_3",
+          domain: "Database Evolution",
+          term: "Expand-and-Contract Migration",
+          en: "Expand-and-Contract Migration",
+          contrast: "In-Place Destructive DDL",
+          bridge: "Holding out for nullable-first, backfill, then constraint tightening matches rolling-deploy schema compatibility across mixed binary versions.",
+          promptHandle: "Stage this DDL as Expand-and-Contract (nullable add -> dual read/write -> throttled cursor backfill -> tighten constraint) with rollback SQL first.",
+          projects: ["billing/ledger"],
+          status: "open",
+        },
+      ],
+      tasteRules: [
+        { id: "tr_demo_1", text: "Skip basic CLI flags and syntax trivia; prioritize multi-instance concurrency and rolling-deploy invariants", source: "learned", pinned: false },
+        { id: "tr_demo_2", text: "Performance takeaways must name a concrete metric definition, never generic 'add a cache' advice", source: "manual", pinned: true },
+      ],
       recap: {
         from: "15:50",
         to: "16:40",
@@ -564,7 +642,27 @@
       zh: DATA.zh.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
       en: DATA.en.candidates.map((c, n) => ({ ...c, status: scene === "decided" ? (n === 1 ? "skipped" : "kept") : "open" })),
     };
+    const lexiconByLang = {
+      zh: JSON.parse(JSON.stringify(DATA.zh.lexicon)),
+      en: JSON.parse(JSON.stringify(DATA.en.lexicon)),
+    };
+    const tasteRulesByLang = {
+      zh: JSON.parse(JSON.stringify(DATA.zh.tasteRules)),
+      en: JSON.parse(JSON.stringify(DATA.en.tasteRules)),
+    };
+    let demoFeedbackCount = 6;
     let distilledAt = scene === "fresh" ? null : new Date(2026, 2, 18, 17, 42).getTime();
+
+    function tasteSummary() {
+      const lex = lexiconByLang[lang];
+      const rules = tasteRulesByLang[lang];
+      return {
+        rulesCount: rules.length,
+        keptTerms: lex.filter((t) => t.status === "kept").length,
+        knownTerms: lex.filter((t) => t.status === "known").length,
+        feedbackCount: demoFeedbackCount,
+      };
+    }
 
     function view() {
       const data = DATA[lang];
@@ -593,6 +691,8 @@
         tasksAreRough: !distilledAt,
         activity: ACTIVITY,
         growth: distilledAt ? data.growth : null,
+        lexicon: distilledAt ? lexiconByLang[lang] : [],
+        taste: tasteSummary(),
         // A jar that already holds a few weeks of keepers.
         jar: { total: 38 + data.keptEarlier.length + kept.length, week: 6 + kept.length, days: 17 },
         // Each candidate says which task it came from.
@@ -608,10 +708,18 @@
       };
     }
 
-    const set = (id, status) => {
+    const set = (id, status, edits) => {
+      demoFeedbackCount++;
       for (const l of ["zh", "en"]) {
         const item = itemsByLang[l].find((i) => i.id === id);
-        if (item) item.status = status;
+        if (item) {
+          item.status = status;
+          if (l === lang && edits && typeof edits === "object") {
+            if (edits.title) item.title = edits.title;
+            if (edits.payoff != null) item.payoff = edits.payoff;
+            if (edits.draft) item.draft = edits.draft;
+          }
+        }
       }
       return Promise.resolve(view());
     };
@@ -656,8 +764,10 @@
       noteDirs: lang === "en" ? ["~/notes/vault"] : ["~/笔记/知识库"],
       dayStartHour: 4,
       language: lang,
-      wording: params.get("words") || "打捞",
-      wordings: ["打捞", "落库", "攒", "带走", "存档", "落袋", "归仓"],
+      wording: params.get("words") || "提炼",
+      wordings: ["提炼", "淘金", "落库", "攒", "带走", "存档", "落袋", "归仓"],
+      fontFamily: params.get("font") || "sans",
+      fontScale: Number(params.get("scale")) || 100,
     };
     const engineInfo = () => ({
       engine,
@@ -765,7 +875,16 @@
         };
         if (patch.engine) engine = patch.engine === "auto" ? "neon-cli" : patch.engine;
         const merged = { ...demoSettings, ...engineInfo() };
-        return Promise.resolve({ settings: merged, meta: { ...engineInfo(), wording: demoSettings.wording, language: lang } });
+        return Promise.resolve({
+          settings: merged,
+          meta: {
+            ...engineInfo(),
+            wording: demoSettings.wording,
+            fontFamily: demoSettings.fontFamily || "sans",
+            fontScale: demoSettings.fontScale || 100,
+            language: lang,
+          },
+        });
       },
       projects: () => Promise.resolve({ projects: currentProjects().map(projectSummary) }),
       projectDetail: (id) => {
@@ -866,9 +985,73 @@
             resolve({ view: view(), found: itemsByLang[lang].filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
           }, 2600)
         ),
-      keep: (id) => set(id, "kept"),
+      keep: (id, edits) => set(id, "kept", edits),
+      rateItem: (id, rating) => {
+        demoFeedbackCount++;
+        const s = Math.round(Number(rating && rating.score) || 0);
+        const tags = Array.isArray(rating && rating.tags) ? rating.tags : [];
+        const norm = s > 0 || tags.length ? { score: s, tags, at: Date.now() } : null;
+        for (const l of ["zh", "en"]) {
+          const item = itemsByLang[l].find((i) => i.id === id);
+          if (item) {
+            if (norm) item.rating = norm;
+            else delete item.rating;
+          }
+        }
+        return Promise.resolve(view());
+      },
       skip: (id) => set(id, "skipped"),
       reopen: (id) => set(id, "open"),
+      decideTerm: (entryOrId, status = "kept") => {
+        const id = typeof entryOrId === "string" ? entryOrId : entryOrId && entryOrId.id;
+        demoFeedbackCount++;
+        for (const l of ["zh", "en"]) {
+          const hit = lexiconByLang[l].find((t) => t.id === id);
+          if (hit) hit.status = status;
+        }
+        return Promise.resolve(view());
+      },
+      taste: () => {
+        const ratedEvents = itemsByLang[lang]
+          .filter((i) => i.rating && (i.rating.score || (i.rating.tags && i.rating.tags.length)))
+          .map((i) => ({ kind: "rate", itemId: i.id, itemKind: i.kind, title: i.title, score: i.rating.score, tags: i.rating.tags }));
+        return Promise.resolve({
+          rules: JSON.parse(JSON.stringify(tasteRulesByLang[lang])),
+          lexicon: lexiconByLang[lang].filter((t) => t.status === "kept" || t.status === "known"),
+          events: ratedEvents,
+          summary: { ...tasteSummary(), positiveCount: ratedEvents.filter((e) => e.score >= 4 || (e.tags && e.tags.length)).length },
+        });
+      },
+      saveTaste: (patch = {}) => {
+        let rules = tasteRulesByLang[lang];
+        if (patch.resetLearned) rules = rules.filter((r) => r.source === "manual" || r.pinned);
+        if (Array.isArray(patch.rules)) rules = patch.rules;
+        if (patch.addRule && String(patch.addRule).trim()) {
+          rules = [{ id: `tr_manual_${Date.now()}`, text: String(patch.addRule).trim(), source: "manual", pinned: true }, ...rules];
+        }
+        if (patch.deleteRuleId) rules = rules.filter((r) => r.id !== patch.deleteRuleId);
+        tasteRulesByLang[lang] = rules;
+        if (patch.flipTermId) {
+          for (const l of ["zh", "en"]) {
+            const t = lexiconByLang[l].find((x) => x.id === patch.flipTermId);
+            if (t) t.status = t.status === "known" ? "kept" : "known";
+          }
+        }
+        if (patch.removeTermId) {
+          for (const l of ["zh", "en"]) {
+            const t = lexiconByLang[l].find((x) => x.id === patch.removeTermId);
+            if (t) t.status = "open";
+          }
+        }
+        return Promise.resolve({
+          profile: {
+            rules: JSON.parse(JSON.stringify(tasteRulesByLang[lang])),
+            lexicon: lexiconByLang[lang].filter((t) => t.status === "kept" || t.status === "known"),
+            summary: tasteSummary(),
+          },
+          view: view(),
+        });
+      },
       copy: (text) => (navigator.clipboard ? navigator.clipboard.writeText(text).catch(() => {}) : Promise.resolve()),
       paste: () => Promise.resolve(view()),
       chooseDepositDir: () => Promise.resolve(view()),
