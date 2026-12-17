@@ -88,11 +88,11 @@
     const a11y = actionable ? ` tabindex="0" role="button" aria-label="${esc(label)}"` : "";
     return (
       `<g class="star is-${esc(d.status)}" data-kind="${esc(d.kind)}" data-act="dot" data-id="${esc(d.id)}"${a11y} transform="translate(${f(x)} ${f(y)})"><title>${esc(label)}</title><g class="inner">` +
-      `<circle class="halo" r="${f(R * 1.2)}" filter="url(#glow)"/>` +
+      `<circle class="halo" r="${f(R * 1.15)}" filter="url(#glow)"/>` +
       `<path class="body" d="${STAR}" transform="scale(${f(size)})"/>` +
-      `<circle class="core" r="${f(R * 0.15)}"/>` +
-      `<circle class="hoop" r="${f(R * 1.45)}"/>` +
-      `<circle class="hit" r="${f(R * 1.3)}"/></g></g>`
+      `<circle class="core" r="${f(R * 0.16)}"/>` +
+      `<circle class="hoop" r="${f(R * 1.5)}"/>` +
+      `<circle class="hit" r="${f(Math.max(12, R * 1.55))}"/></g></g>`
     );
   }
 
@@ -194,21 +194,21 @@
       rowDown = Math.max(rowDown, cyAt(x) + halfAt(x) + 16);
     }
     const f = (n) => n.toFixed(1);
-    const R = 13;
+    const R = 8.5;
     const clusters = placed.map((p) => {
       const x = p.x;
       p.y = cyAt(x);
       const shown = p.dots.slice(0, 8);
       const k = shown.length;
-      const ring = k <= 1 ? 0 : R * (0.72 + 0.22 * k);
+      const ring = k <= 1 ? 0 : R * (0.98 + 0.24 * k);
       const pts = shown.map((d, j) => {
         const a = (k === 2 ? 0 : -Math.PI / 2) + (j / Math.max(1, k)) * Math.PI * 2;
         return [x + ring * Math.cos(a), p.y + ring * Math.sin(a)];
       });
       const parts = shown.map((d, j) => starNode(d, pts[j][0], pts[j][1], R, T, esc));
       if (k >= 2) parts.unshift(`<polyline class="constel" points="${[...pts, ...(k > 2 ? [pts[0]] : [])].map(([px, py]) => `${f(px)},${f(py)}`).join(" ")}"/>`);
-      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="4.5"/>`);
-      const reach = (k ? ring + R : 5) + 6;
+      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="3.2"/>`);
+      const reach = (k ? ring + R : 4) + 5;
       return { p, x, reach, html: parts.join("") };
     });
 
@@ -329,20 +329,20 @@
     const xAt = (y) => cx + amp * (0.72 * Math.sin(y / 150 + 0.6) + 0.28 * Math.sin(y / 57 + 2.2));
     const f = (n) => n.toFixed(1);
 
-    const R = narrow ? 9 : 13;
+    const R = narrow ? 6.5 : 8.5;
     const clusters = placed.map((p) => {
       const x = xAt(p.y);
       const shown = p.dots.slice(0, 8);
       const k = shown.length;
-      const ring = k <= 1 ? 0 : R * (0.72 + 0.22 * k);
+      const ring = k <= 1 ? 0 : R * (0.98 + 0.24 * k);
       const pts = shown.map((d, j) => {
         const a = (k === 2 ? 0 : -Math.PI / 2) + (j / Math.max(1, k)) * Math.PI * 2;
         return [x + ring * Math.cos(a), p.y + ring * Math.sin(a)];
       });
       const parts = shown.map((d, j) => starNode(d, pts[j][0], pts[j][1], R, T, esc));
       if (k >= 2) parts.unshift(`<polyline class="constel" points="${[...pts, ...(k > 2 ? [pts[0]] : [])].map(([px, py]) => `${f(px)},${f(py)}`).join(" ")}"/>`);
-      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="${narrow ? 3.5 : 4.5}"/>`);
-      const reach = (k ? ring + R : 5) + 6;
+      if (!k) parts.push(`<circle class="mark" cx="${f(x)}" cy="${f(p.y)}" r="${narrow ? 2.8 : 3.2}"/>`);
+      const reach = (k ? ring + R : 4) + 5;
       return { p, x, reach, html: parts.join("") };
     });
 

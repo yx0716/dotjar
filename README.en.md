@@ -75,11 +75,11 @@ Before any digest reaches a model, `src/core/redact.js` automatically scrubs PEM
 ## Installation & updates
 
 - **Quick tryout (without installing)**: run `npx github:yx0716/dotjar` (or `npx github:yx0716/dotjar demo`) directly.
-- **macOS signed managed installation** (signed updates, graceful restarts and automatic rollback; latest tagged release `v0.5.2`):
+- **macOS signed managed installation** (signed updates, graceful restarts and automatic rollback; latest tagged release `v0.5.3`):
 
 ```bash
 # Use dotjar service uninstall for a login service, otherwise dotjar stop
-npx --yes github:yx0716/dotjar#v0.5.2 install-managed
+npx --yes github:yx0716/dotjar#v0.5.3 install-managed
 ```
 
 

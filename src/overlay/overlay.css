@@ -1112,12 +1112,12 @@ kbd {
   align-items: baseline;
   gap: 10px;
   margin: 12px 0 0;
-  padding: 8px 13px;
+  padding: 7px 12px;
   border-radius: 10px;
-  background: rgb(164 196 255 / 0.055);
+  background: var(--fill);
   border: 1px solid var(--line);
-  font-size: calc(14.5px * var(--font-scale, 1));
-  line-height: 1.52;
+  font-size: calc(13.5px * var(--font-scale, 1));
+  line-height: 1.5;
   color: var(--soft);
 }
 .payoff b {
@@ -1125,7 +1125,7 @@ kbd {
   padding: 1px 8px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--k, var(--accent)) 14%, transparent);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--k, var(--soft));
 }
@@ -1136,7 +1136,7 @@ kbd {
   margin-top: 14px;
   padding: 2px 10px 14px 0;
   overflow-y: auto;
-  font-size: calc(15.5px * var(--font-scale, 1));
+  font-size: calc(14.5px * var(--font-scale, 1));
   line-height: 1.68;
   user-select: text;
   cursor: text;
@@ -1256,7 +1256,7 @@ kbd {
 .sec-tag {
   display: inline-flex;
   align-items: center;
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--k, var(--accent));
@@ -1287,18 +1287,18 @@ kbd {
 .card-sec.is-action blockquote {
   margin: 2px 0 0;
   padding: 10px 14px;
-  font-size: calc(15.5px * var(--font-scale, 1));
+  font-size: calc(14.5px * var(--font-scale, 1));
   line-height: 1.64;
 }
 .card-sec.is-boundary {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 10px 15px;
+  padding: 9px 14px;
   border-radius: 11px;
-  background: rgb(255 255 255 / 0.025);
-  border-color: rgb(176 204 255 / 0.09);
-  font-size: calc(14.5px * var(--font-scale, 1));
+  background: var(--fill);
+  border-color: var(--line);
+  font-size: calc(13.5px * var(--font-scale, 1));
   color: var(--soft);
 }
 .card-sec.is-boundary .sec-tag {
@@ -1564,7 +1564,67 @@ kbd {
 }
 .font-pop {
   right: 0;
-  width: 276px;
+  width: 300px;
+}
+.prefs-quick-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 6px;
+}
+.prefs-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--well);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.prefs-quick-btn:hover {
+  background: var(--fill-strong);
+  border-color: var(--glass-edge);
+}
+.prefs-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+.prefs-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--well);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--soft);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.prefs-menu-item:hover {
+  background: var(--fill-strong);
+  border-color: var(--glass-edge);
+  color: var(--ink);
+}
+.prefs-menu-item .taste-count {
+  margin-left: auto;
+}
+.update-tool.is-alert {
+  border-color: color-mix(in srgb, var(--craft) 45%, transparent);
+  background: color-mix(in srgb, var(--craft) 14%, var(--panel-bg));
+  color: var(--craft);
 }
 .font-scale-pill {
   padding: 0 6px;
@@ -3151,8 +3211,8 @@ button.growth-content:hover span {
   font-size: calc(16px * var(--font-scale, 1));
 }
 :lang(zh) .md {
-  font-size: calc(16px * var(--font-scale, 1));
-  line-height: 1.72;
+  font-size: calc(14.5px * var(--font-scale, 1));
+  line-height: 1.68;
 }
 :lang(zh) .growth-line {
   font-size: calc(14.5px * var(--font-scale, 1));

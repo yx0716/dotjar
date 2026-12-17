@@ -266,7 +266,8 @@
     if (!el.fontPop || !el.fontBtn) return;
     const fam = state.meta.fontFamily || "sans";
     const sc = state.meta.fontScale || 100;
-    el.fontBtn.innerHTML = `${TYPE_AA}<span class="lbl">${esc(T.fontBtn)}</span>${sc !== 100 ? `<b class="font-scale-pill">${sc}%</b>` : ""}`;
+    const isLight = resolveEffectiveTheme(state.meta.theme) === "light";
+    el.fontBtn.innerHTML = `${GEAR}<span class="lbl">${esc(T.fontBtn)}</span><i class="chev"></i>`;
     el.fontBtn.title = T.fontHint;
     el.fontBtn.setAttribute("aria-label", T.fontHint);
     el.fontBtn.setAttribute("aria-expanded", String(Boolean(state.fontPop)));
@@ -274,8 +275,19 @@
     if (!state.fontPop) return;
     el.fontPop.setAttribute("aria-label", T.fontTitle);
     const fams = T.fontFamilies || { sans: "Sans", kai: "Kai", serif: "Serif", mono: "Mono" };
+    const canTaste = Boolean(api.taste && window.DotjarTaste);
+    const canSet = Boolean(api.settings && window.DotjarSettings);
+    const updBtn = document.querySelector(".update-tool");
+    const rulesCount = (state.view && state.view.taste && state.view.taste.rulesCount) || 0;
     el.fontPop.innerHTML = `
-      <div class="ep-title">${esc(T.fontFamilyLabel)}</div>
+      <div class="ep-title">${esc(T.themeLabel)}</div>
+      <div class="prefs-quick-row">
+        <button class="prefs-quick-btn" type="button" data-pref-act="theme">${isLight ? MOON : SUN}<span>${esc(
+          isLight ? T.themeBtnDark : T.themeBtnLight
+        )}</span></button>
+        <button class="prefs-quick-btn" type="button" data-pref-act="lang">${GLOBE}<span>${esc(T.langToggle)}</span></button>
+      </div>
+      <div class="ep-title ep-sub">${esc(T.fontFamilyLabel)}</div>
       <div class="font-fam-grid">
         ${["sans", "kai", "serif", "mono"]
           .map(
@@ -290,7 +302,29 @@
         <input class="font-scale-slider" type="range" min="85" max="135" step="5" value="${sc}" aria-label="${esc(T.fontScaleLabel)}">
         <button class="font-step-btn" type="button" data-step-scale="5" aria-label="${esc(T.fontLarger)}" ${sc >= 135 ? "disabled" : ""}>A+</button>
         <button class="font-reset-btn" type="button" data-reset-scale="100" title="${esc(T.fontReset)}">${sc}%</button>
-      </div>`;
+      </div>
+      ${
+        canTaste || canSet || updBtn
+          ? `<div class="ep-title ep-sub">${esc(T.prefsMoreLabel)}</div>
+             <div class="prefs-menu-list">
+               ${
+                 canTaste
+                   ? `<button class="prefs-menu-item" type="button" data-pref-act="taste">${TUNER}<span>${esc(T.tasteBtn(0))}</span>${
+                       rulesCount ? `<b class="taste-count">${rulesCount}</b>` : ""
+                     }</button>`
+                   : ""
+               }
+               ${canSet ? `<button class="prefs-menu-item" type="button" data-pref-act="settings">${GEAR}<span>${esc(T.settingsBtn)}</span></button>` : ""}
+               ${
+                 updBtn
+                   ? `<button class="prefs-menu-item" type="button" data-pref-act="updates">${SPARK}<span>${esc(T.prefsUpdatesBtn)}</span>${
+                       updBtn.classList.contains("is-alert") ? `<b class="taste-count">${esc(updBtn.textContent)}</b>` : ""
+                     }</button>`
+                   : ""
+               }
+             </div>`
+          : ""
+      }`;
   }
 
   async function persistTypography(patch) {
@@ -444,34 +478,10 @@
     state.bumpJar = false;
     renderRestButton();
     renderFontPop();
-    if (el.themeBtn) {
-      const isLight = resolveEffectiveTheme(state.meta.theme) === "light";
-      el.themeBtn.innerHTML = `${isLight ? MOON : SUN}<span class="lbl">${esc(isLight ? T.themeBtnDark : T.themeBtnLight)}</span>`;
-      el.themeBtn.title = T.themeHint;
-      el.themeBtn.setAttribute("aria-label", T.themeHint);
-    }
-    if (el.lang) {
-      el.lang.innerHTML = `${GLOBE}<span>${esc(T.langToggle)}</span>`;
-      el.lang.title = T.langHint;
-      el.lang.setAttribute("aria-label", T.langHint);
-    }
-    if (el.taste) {
-      const canTaste = Boolean(api.taste && window.DotjarTaste);
-      el.taste.hidden = !canTaste;
-      if (canTaste) {
-        const rulesCount = (v && v.taste && v.taste.rulesCount) || 0;
-        el.taste.innerHTML = `${TUNER}<span class="lbl">${esc(T.tasteBtn(0))}</span>${rulesCount ? `<b class="taste-count">${rulesCount}</b>` : ""}`;
-        el.taste.title = T.tasteTitle;
-      }
-    }
-    if (el.settings) {
-      const canSet = Boolean(api.settings && window.DotjarSettings);
-      el.settings.hidden = !canSet;
-      if (canSet) {
-        el.settings.innerHTML = `${GEAR}<span class="lbl">${esc(T.settingsBtn)}</span>`;
-        el.settings.title = T.openSettings;
-      }
-    }
+    if (el.themeBtn) el.themeBtn.hidden = true;
+    if (el.lang) el.lang.hidden = true;
+    if (el.taste) el.taste.hidden = true;
+    if (el.settings) el.settings.hidden = true;
     const allEngines = state.meta.engines || [];
     const choices = usableEngines();
     el.engine.hidden = !allEngines.length;
@@ -2448,6 +2458,16 @@
     });
     el.fontPop.addEventListener("click", (e) => {
       e.stopPropagation();
+      const prefBtn = e.target.closest("[data-pref-act]");
+      if (prefBtn) {
+        const act = prefBtn.dataset.prefAct;
+        if (act === "theme") return void toggleTheme().then(() => renderFontPop());
+        if (act === "lang") return void Promise.resolve(toggleLanguage()).then(() => renderFontPop());
+        closeFontPop();
+        if (act === "taste") return void openTaste();
+        if (act === "settings") return void openSettings();
+        if (act === "updates") return void document.querySelector(".update-tool")?.click();
+      }
       const famBtn = e.target.closest("[data-set-font]");
       if (famBtn) return void persistTypography({ fontFamily: famBtn.dataset.setFont });
       const stepBtn = e.target.closest("[data-step-scale]");

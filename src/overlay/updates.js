@@ -100,8 +100,12 @@
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
   dialog.addEventListener("click", (event) => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
   function syncTriggerLabel() {
-    trigger.textContent = state?.available && state.skipped !== state.latest ? say("有更新", "Update available") : say("更新", "Updates");
+    const hasNew = Boolean(state?.available && state.skipped !== state.latest);
+    trigger.hidden = !hasNew;
+    trigger.classList.toggle("is-alert", hasNew);
+    trigger.textContent = hasNew ? say("有更新", "Update available") : say("更新", "Updates");
   }
+  syncTriggerLabel();
   if (typeof MutationObserver === "function") {
     new MutationObserver(() => {
       syncTriggerLabel();

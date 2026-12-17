@@ -46,7 +46,7 @@ test("language is read from a setting or a locale, and sentences come out whole"
   const en = words.copy("en");
   assert.equal(zh.date("2026-10-13"), "10月13日 周二");
   assert.equal(en.date("2026-10-13"), "Tue, Oct 13");
-  assert.equal(zh.statusDone("17:42", 3, 9, zh.agents([{ name: "Codex", sessions: 6 }]), 2), "17:42 提炼过：3 个项目，9 段对话（Codex 6），之后又问了 2 次。");
+  assert.equal(zh.statusDone("17:42", 3, 9, zh.agents([{ name: "Codex", sessions: 6 }]), 2), "17:42 提炼过：3 个项目，9 段对话（Codex 6），新增 2 次。");
   assert.equal(en.statusDone("17:42", 1, 9, en.agents([{ name: "Codex", sessions: 6 }]), 1), "Went through at 17:42: 1 project, 9 conversations (Codex 6), 1 ask since.");
   assert.equal(en.overviewTitle(1), "1 thing today");
   assert.equal(zh.overviewTitle(5, 8), "今天做了 5 件事，提炼出 8 条收获");
