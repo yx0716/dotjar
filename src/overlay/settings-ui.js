@@ -141,6 +141,17 @@
           </div>
 
           <div class="sf-row">
+            <label class="sf-label">${esc(say("外观配色", "Appearance"))}
+              <select name="theme" class="sf-input">
+                ${[
+                  ["dark", say("深色（深空靛蓝）", "Dark (Sapphire)")],
+                  ["light", say("浅色（Codex 纸白）", "Light (Codex Paper)")],
+                  ["auto", say("跟随系统", "Follow system")],
+                ]
+                  .map(([val, lbl]) => `<option value="${val}"${(s.theme || "dark") === val ? " selected" : ""}>${esc(lbl)}</option>`)
+                  .join("")}
+              </select>
+            </label>
             <label class="sf-label">${esc(say("阅读字体", "Reading font"))}
               <select name="fontFamily" class="sf-input">
                 ${[
@@ -196,6 +207,7 @@
             dayStartHour: Number(fd.get("dayStartHour")),
             language: fd.get("language"),
             wording: fd.get("wording"),
+            theme: fd.get("theme"),
             fontFamily: fd.get("fontFamily"),
             fontScale: Number(fd.get("fontScale")),
           });

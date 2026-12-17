@@ -158,8 +158,9 @@ async function main() {
     process.stderr.write(`正在按项目聚合跨天对话与 Git 证据并执行深度复盘（近 ${days} 天）…\n`);
     const res = await projects.distillProject(cfg, target, { days });
     const retro = res.detail.retro;
+    const tok = typeof res.usage?.total === "number" ? `，消耗 ${res.usage.total.toLocaleString("zh-CN")} tokens` : "";
     const cost = res.costUsd == null ? "" : `，参考费用 $${res.costUsd.toFixed(4)}`;
-    process.stderr.write(`复盘完成：${res.detail.label}（分析 ${retro.sessionsAnalyzed} 段会话、${retro.commitsAnalyzed} 次 Git 提交，用时 ${Math.round((res.durationMs || 0) / 1000)} 秒${cost}）\n\n`);
+    process.stderr.write(`复盘完成：${res.detail.label}（分析 ${retro.sessionsAnalyzed} 段会话、${retro.commitsAnalyzed} 次 Git 提交${tok}，用时 ${Math.round((res.durationMs || 0) / 1000)} 秒${cost}）\n\n`);
     printProjectRetro(res.detail);
     if (shouldApply && retro.rulePatches.length) {
       for (const patch of retro.rulePatches) {
@@ -175,10 +176,11 @@ async function main() {
     return;
   }
   if (cmd === "distill") {
-    process.stderr.write("正在打捞…\n");
+    process.stderr.write("正在提炼…\n");
     const res = await dotjar.distillToday(cfg);
-    const cost = res.costUsd == null ? "" : `，花费 $${res.costUsd.toFixed(4)}`;
-    process.stderr.write(`捞完了：${res.found} 颗，用时 ${Math.round((res.durationMs || 0) / 1000)} 秒${cost}\n\n`);
+    const tok = typeof res.usage?.total === "number" ? `，消耗 ${res.usage.total.toLocaleString("zh-CN")} tokens` : "";
+    const cost = res.costUsd == null ? "" : `，参考费用 $${res.costUsd.toFixed(4)}`;
+    process.stderr.write(`提炼完成：新增 ${res.found} 条${tok}，用时 ${Math.round((res.durationMs || 0) / 1000)} 秒${cost}\n\n`);
     printCandidates(res.view);
     return;
   }

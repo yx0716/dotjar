@@ -6,17 +6,29 @@
 (function (root) {
   const STAR = "M0,-1 L0.78,0 L0,1 L-0.78,0 Z";
 
-  const SPECK_LIGHT = [
-    ["white", "#fff"],
-    ["cool", "#cfe0ff"],
-    ["warm", "#ffeccf"],
-  ]
-    .map(
-      ([name, colour]) =>
-        `<radialGradient id="speck-${name}"><stop offset="0" stop-color="#fff"/><stop offset="0.22" stop-color="${colour}" stop-opacity="0.95"/>` +
-        `<stop offset="0.36" stop-color="${colour}" stop-opacity="0.3"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></radialGradient>`
-    )
-    .join("");
+  const isLightTheme = () =>
+    typeof document !== "undefined" && document.documentElement && document.documentElement.dataset.theme === "light";
+
+  function speckDefs(light) {
+    const stops = light
+      ? [
+          ["white", "#2563eb", "#1d4ed8"],
+          ["cool", "#0f766e", "#0d9488"],
+          ["warm", "#b45309", "#d97706"],
+        ]
+      : [
+          ["white", "#fff", "#fff"],
+          ["cool", "#cfe0ff", "#fff"],
+          ["warm", "#ffeccf", "#fff"],
+        ];
+    return stops
+      .map(
+        ([name, colour, center]) =>
+          `<radialGradient id="speck-${name}"><stop offset="0" stop-color="${center}" stop-opacity="${light ? "0.75" : "1"}"/><stop offset="0.24" stop-color="${colour}" stop-opacity="${light ? "0.55" : "0.95"}"/>` +
+          `<stop offset="0.42" stop-color="${colour}" stop-opacity="${light ? "0.2" : "0.3"}"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></radialGradient>`
+      )
+      .join("");
+  }
 
   function speck(x, y, heart, rnd) {
     const f = (n) => n.toFixed(1);
@@ -235,7 +247,7 @@
     box.innerHTML = `
       <canvas class="current" aria-hidden="true"></canvas>
       <svg class="galaxy" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-        <defs><filter id="glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="6"/></filter>${SPECK_LIGHT}</defs>
+        <defs><filter id="glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="6"/></filter>${speckDefs(isLightTheme())}</defs>
         <g class="specks" aria-hidden="true">${specks.map((g) => `<g class="ht-row">${g.html}</g>`).join("")}</g>
         <text class="ends is-start" x="${x0 - 12}" y="${f(cyAt(x0) + 4)}" aria-hidden="true">${esc(hhmmOf(t0))}</text>
         <text class="ends is-end" x="${x1 + 12}" y="${f(cyAt(x1) + 4)}" aria-hidden="true">${esc(hhmmOf(t1))}</text>
@@ -464,14 +476,17 @@
       g.globalAlpha = Math.min(1, alpha);
       g.drawImage(sprites.get(rgb), x - radius, y - ry, radius * 2, ry * 2);
     };
+    const light = isLightTheme();
+    const blendOp = light ? "source-over" : "lighter";
+    const dustRgb = light ? "37,99,235" : "244,240,230";
     const SMALL = 0.5;
-    const STRONG = 2;
+    const STRONG = light ? 1.45 : 2;
     const still = document.createElement("canvas");
     still.width = Math.ceil(vw * SMALL);
     still.height = Math.ceil(full * SMALL);
     const bed = still.getContext("2d");
     bed.scale(SMALL, SMALL);
-    bed.globalCompositeOperation = "lighter";
+    bed.globalCompositeOperation = blendOp;
     for (let u = 0; u <= vw; u += 18) {
       const x = u + left;
       const w = halfAt(x);
@@ -507,8 +522,10 @@
       const x = u + left;
       const y = cyAt(x) + ext + gauss() * 0.62 * halfAt(x);
       const colour = rnd();
-      bed.fillStyle = colour < 0.85 ? "#eef2ff" : colour < 0.94 ? "#cfe0ff" : "#fff0d4";
-      bed.globalAlpha = Math.min(1, (0.15 + rnd() * 0.55) * STRONG);
+      bed.fillStyle = light
+        ? colour < 0.8 ? "#3b82f6" : colour < 0.93 ? "#0d9488" : "#d97706"
+        : colour < 0.85 ? "#eef2ff" : colour < 0.94 ? "#cfe0ff" : "#fff0d4";
+      bed.globalAlpha = Math.min(1, (light ? 0.1 + rnd() * 0.25 : 0.15 + rnd() * 0.55) * STRONG);
       bed.beginPath();
       bed.arc(u, y, 0.3 + rnd() * 0.8, 0, Math.PI * 2);
       bed.fill();
@@ -531,7 +548,7 @@
       g.imageSmoothingQuality = "high";
       g.globalAlpha = 1 / STRONG;
       g.drawImage(still, 0, 0, vw, full);
-      g.globalCompositeOperation = "lighter";
+      g.globalCompositeOperation = blendOp;
       for (const c of clouds) {
         const u = (c.u + c.speed * t) % vw;
         const x = u + left;
@@ -545,15 +562,16 @@
         const x = u + left;
         const y = cyAt(x) + ext + (d.side + 0.05 * Math.sin(t * 0.3 + d.phase)) * halfAt(x);
         const alpha = d.alpha * fade(u) * (0.8 + 0.2 * Math.sin(t * 0.7 + d.phase));
+        const dAlpha = light ? alpha * 0.48 : alpha;
         if (d.streak) {
-          g.strokeStyle = `rgba(244,240,230,${(alpha * 0.34).toFixed(3)})`;
+          g.strokeStyle = `rgba(${dustRgb},${(dAlpha * 0.34).toFixed(3)})`;
           g.lineWidth = d.size * 1.2;
           g.beginPath();
           g.moveTo(u - d.speed * 0.32, y);
           g.lineTo(u, y);
           g.stroke();
         }
-        g.fillStyle = `rgba(244,240,230,${alpha.toFixed(3)})`;
+        g.fillStyle = `rgba(${dustRgb},${dAlpha.toFixed(3)})`;
         g.beginPath();
         g.arc(u, y, d.size, 0, Math.PI * 2);
         g.fill();
@@ -643,14 +661,17 @@
       g.drawImage(sprites.get(rgb), x - radius, y - radius, radius * 2, radius * 2);
     };
 
+    const light = isLightTheme();
+    const blendOp = light ? "source-over" : "lighter";
+    const dustRgb = light ? "37,99,235" : "244,240,230";
     const SMALL = 0.5;
-    const STRONG = 2;
+    const STRONG = light ? 1.45 : 2;
     const still = document.createElement("canvas");
     still.width = Math.ceil(W * SMALL);
     still.height = Math.ceil(full * SMALL);
     const bed = still.getContext("2d");
     bed.scale(SMALL, SMALL);
-    bed.globalCompositeOperation = "lighter";
+    bed.globalCompositeOperation = blendOp;
     for (let y = -ext; y <= H + ext; y += 9) {
       const w = at(wide, y);
       const b = at(glow, y) * fade(y) * STRONG;
@@ -674,7 +695,7 @@
       g.imageSmoothingQuality = "high";
       g.globalAlpha = 1 / STRONG;
       g.drawImage(still, 0, 0, W, full);
-      g.globalCompositeOperation = "lighter";
+      g.globalCompositeOperation = blendOp;
       for (const c of clouds) {
         const yc = (c.u + c.speed * t) % full;
         const y = yc - ext;
@@ -693,16 +714,17 @@
         const sway = d.side + 0.05 * Math.sin(t * 0.5 + d.phase);
         const x = xAt(y) + sway * at(wide, y);
         const alpha = d.alpha * seen * (0.72 + 0.28 * Math.sin(t * 1.3 + d.phase));
+        const dAlpha = light ? alpha * 0.48 : alpha;
         if (d.streak) {
           const back = y - d.speed * 0.32;
-          g.strokeStyle = `rgba(244,240,230,${(alpha * 0.34).toFixed(3)})`;
+          g.strokeStyle = `rgba(${dustRgb},${(dAlpha * 0.34).toFixed(3)})`;
           g.lineWidth = d.size * 1.2;
           g.beginPath();
           g.moveTo(xAt(back) + sway * at(wide, back), back + ext);
           g.lineTo(x, yc);
           g.stroke();
         }
-        g.fillStyle = `rgba(244,240,230,${alpha.toFixed(3)})`;
+        g.fillStyle = `rgba(${dustRgb},${dAlpha.toFixed(3)})`;
         g.beginPath();
         g.arc(x, yc, d.size, 0, Math.PI * 2);
         g.fill();
@@ -728,6 +750,7 @@
 
   function paintSky(canvas, near) {
     if (!canvas) return;
+    const light = isLightTheme();
     const w = window.innerWidth;
     const h = window.innerHeight;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -737,13 +760,23 @@
     g.scale(dpr, dpr);
     let seed = 20261110;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const count = Math.round((w * h) / 22000);
-    for (let i = 0; i < count; i++) {
-      const alpha = 0.05 + rnd() * 0.16;
-      g.fillStyle = rnd() < 0.4 ? `rgba(176,204,255,${alpha})` : `rgba(232,242,255,${alpha})`;
-      g.beginPath();
-      g.arc(rnd() * w, rnd() * h, 0.35 + Math.pow(rnd(), 3) * 0.85, 0, Math.PI * 2);
-      g.fill();
+    if (light) {
+      const step = 28;
+      g.fillStyle = "rgba(15, 23, 42, 0.045)";
+      for (let x = 18; x < w; x += step) {
+        for (let y = 18; y < h; y += step) {
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    } else {
+      const count = Math.round((w * h) / 22000);
+      for (let i = 0; i < count; i++) {
+        const alpha = 0.05 + rnd() * 0.16;
+        g.fillStyle = rnd() < 0.4 ? `rgba(176,204,255,${alpha})` : `rgba(232,242,255,${alpha})`;
+        g.beginPath();
+        g.arc(rnd() * w, rnd() * h, 0.35 + Math.pow(rnd(), 3) * 0.85, 0, Math.PI * 2);
+        g.fill();
+      }
     }
     if (near && near.childElementCount) near.replaceChildren();
   }

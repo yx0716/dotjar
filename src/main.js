@@ -341,6 +341,7 @@ function registerIpc() {
     captureHotkey: session.config.captureHotkey,
     mac: isMac,
     wording: session.config.wording,
+    theme: session.config.theme || "dark",
     fontFamily: session.config.fontFamily || "sans",
     fontScale: session.config.fontScale || 100,
     language: flag("lang") ? config.resolveLanguage({ language: flag("lang") }) : session.config.language,

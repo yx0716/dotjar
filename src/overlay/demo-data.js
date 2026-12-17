@@ -682,6 +682,18 @@
         stats: { sessions: 9, turns: 41, projects: 3, agents: AGENTS },
         distilledAt,
         model: "gemini-4-neon-high",
+        latestRun: distilledAt
+          ? {
+              startedAt: distilledAt - 22400,
+              endedAt: distilledAt,
+              status: "succeeded",
+              engine,
+              model: neonModel,
+              found: 4,
+              usageComplete: true,
+              usage: { input: 14200, output: 1850, cached: 6400, reasoning: 420, total: 16050, estimatedUsd: null },
+            }
+          : null,
         turnsSince: 0,
         candidates: distilledAt ? items.filter((i) => i.status === "open") : [],
         kept: kept.map((k) => ({ ...k, fileLabel: `${data.depositDir}/${k.title}.md` })),
@@ -766,6 +778,7 @@
       language: lang,
       wording: params.get("words") || "提炼",
       wordings: ["提炼", "淘金", "落库", "攒", "带走", "存档", "落袋", "归仓"],
+      theme: params.get("theme") || "dark",
       fontFamily: params.get("font") || "sans",
       fontScale: Number(params.get("scale")) || 100,
     };
@@ -880,6 +893,7 @@
           meta: {
             ...engineInfo(),
             wording: demoSettings.wording,
+            theme: demoSettings.theme || "dark",
             fontFamily: demoSettings.fontFamily || "sans",
             fontScale: demoSettings.fontScale || 100,
             language: lang,
@@ -895,13 +909,18 @@
       projectRetro: (id) =>
         new Promise((resolve) =>
           setTimeout(() => {
+            const mockUsage = { input: 28400, output: 2150, cached: 9200, reasoning: 540, total: 30550, estimatedUsd: null };
             for (const l of ["zh", "en"]) {
               const p = projectsByLang[l].find((x) => x.id === id);
               if (p && !p.retro && p.pendingRetro) p.retro = JSON.parse(JSON.stringify(p.pendingRetro));
+              if (p?.retro) {
+                p.retro.durationMs = 18400;
+                p.retro.usage = mockUsage;
+              }
               if (p) p.turnsSinceRetro = 0;
             }
             const cur = currentProjects().find((x) => x.id === id);
-            resolve({ detail: cur ? JSON.parse(JSON.stringify(cur)) : null });
+            resolve({ detail: cur ? JSON.parse(JSON.stringify(cur)) : null, durationMs: 18400, usage: mockUsage });
           }, 1200)
         ),
       applyRulePatch: (projectId, patchId, edit = {}) => {
@@ -982,7 +1001,14 @@
         new Promise((resolve) =>
           setTimeout(() => {
             distilledAt = Date.now();
-            resolve({ view: view(), found: itemsByLang[lang].filter((i) => i.status === "open").length, days: days ? days.length : 1, failed: [] });
+            resolve({
+              view: view(),
+              found: itemsByLang[lang].filter((i) => i.status === "open").length,
+              days: days ? days.length : 1,
+              durationMs: 2600,
+              usage: { input: 14200, output: 1850, total: 16050 },
+              failed: [],
+            });
           }, 2600)
         ),
       keep: (id, edits) => set(id, "kept", edits),

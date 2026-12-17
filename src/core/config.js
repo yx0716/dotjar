@@ -12,6 +12,7 @@ const instance = require("./instance");
 const dataDir = instance.dataDir;
 
 const FONT_FAMILIES = Object.freeze(["sans", "kai", "serif", "mono"]);
+const THEMES = Object.freeze(["auto", "dark", "light"]);
 
 const DEFAULTS = Object.freeze({
   // Global shortcut that lowers and lifts the veil.
@@ -25,6 +26,8 @@ const DEFAULTS = Object.freeze({
   // What keeping something is called throughout the app (Chinese only). One of the sets in
   // src/overlay/words.js, e.g. "提炼", "淘金", "落库", "落袋", "归仓".
   wording: "提炼",
+  // Visual theme: "dark", "light" (Codex / VS Code Light palette), or "auto" (follow OS).
+  theme: "dark",
   // Reading typeface ("sans" | "kai" | "serif" | "mono") and percentage scale (85..135).
   fontFamily: "sans",
   fontScale: 100,
@@ -76,6 +79,7 @@ function load() {
   if (!Number.isInteger(cfg.dayStartHour) || cfg.dayStartHour < 0 || cfg.dayStartHour > 23) {
     cfg.dayStartHour = DEFAULTS.dayStartHour;
   }
+  if (!THEMES.includes(cfg.theme)) cfg.theme = DEFAULTS.theme;
   if (!FONT_FAMILIES.includes(cfg.fontFamily)) cfg.fontFamily = DEFAULTS.fontFamily;
   const rawScale = Math.round(Number(cfg.fontScale));
   cfg.fontScale = Number.isFinite(rawScale) ? Math.min(135, Math.max(85, rawScale)) : DEFAULTS.fontScale;

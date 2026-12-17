@@ -258,6 +258,22 @@ function findKept(file) {
   return null;
 }
 
+function reviewKept(file, patch = {}) {
+  const hit = findKept(file);
+  if (!hit) return null;
+  const day = loadDay(hit.day);
+  const item = findItem(day, hit.id);
+  const now = Date.now();
+  if (patch.reviewed !== false) item.reviewedAt = now;
+  if ("rating" in patch) {
+    const norm = require("./taste").normalizeRating(patch.rating);
+    if (norm) item.rating = { ...norm, at: now };
+    else delete item.rating;
+  }
+  saveDay(day);
+  return { day: hit.day, item };
+}
+
 // Taken out of the store: it counts as passed over from now on, and
 // remembers where its note was set aside so it can be put back.
 function markRemoved(dayKey, id, setAside) {
@@ -464,6 +480,7 @@ module.exports = {
   renderDeposit,
   fileNameFor,
   findKept,
+  reviewKept,
   markRemoved,
   markRestored,
   hiddenPaths,

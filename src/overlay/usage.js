@@ -9,6 +9,42 @@
     else return say(zh, "消耗暂不可获取", "Usage unavailable");
     return value + (record.usageComplete === false ? say(zh, "（统计不完整）", " (partial)") : "");
   }
+  function durationMsOf(record) {
+    if (!record) return null;
+    if (typeof record.durationMs === "number" && Number.isFinite(record.durationMs) && record.durationMs >= 0) return record.durationMs;
+    if (typeof record.endedAt === "number" && typeof record.startedAt === "number" && record.endedAt >= record.startedAt) {
+      return record.endedAt - record.startedAt;
+    }
+    return null;
+  }
+  function durationText(record, zh = true) {
+    const ms = typeof record === "number" ? record : durationMsOf(record);
+    if (ms == null || !Number.isFinite(ms) || ms < 0) return "";
+    const secs = ms < 10000 && ms >= 100 ? (ms / 1000).toFixed(1).replace(/\.0$/, "") : String(Math.round(ms / 1000));
+    return say(zh, `用时 ${secs} 秒`, `${secs}s`);
+  }
+  function summary(record, zh = true) {
+    if (!record) return "";
+    const u = record.usage;
+    const parts = [];
+    if (typeof u?.total === "number" && Number.isFinite(u.total)) {
+      const tok = `${u.total.toLocaleString(zh ? "zh-CN" : "en-US")} tokens`;
+      parts.push(say(zh, `消耗 ${tok}`, tok));
+    } else if (u?.estimatedUsd != null) {
+      parts.push(consumption(record, zh));
+    }
+    const dur = durationText(record, zh);
+    if (dur) parts.push(dur);
+    if (typeof u?.total === "number" && u?.estimatedUsd != null) {
+      parts.push(say(zh, `约 $${u.estimatedUsd.toFixed(4)}`, `~$${u.estimatedUsd.toFixed(4)}`));
+    }
+    if (!parts.length && record.costUsd != null && typeof record.costUsd === "number") {
+      parts.push(say(zh, `约 $${record.costUsd.toFixed(4)}`, `~$${record.costUsd.toFixed(4)}`));
+    }
+    const joined = parts.join(" · ");
+    if (!joined) return "";
+    return joined + (record.usageComplete === false ? say(zh, "（统计不完整）", " (partial)") : "");
+  }
   const names = {
     running: ["进行中", "Running"], succeeded: ["完成", "Completed"],
     failed: ["失败", "Failed"], cancelled: ["已取消", "Cancelled"], interrupted: ["已中断", "Interrupted"],
@@ -16,7 +52,8 @@
   function label(record, zh = true) {
     if (!record) return say(zh, "提炼记录与消耗", "Runs & usage");
     const status = names[record.status] || names.interrupted;
-    return say(zh, "最近一次：", "Last run: ") + (record.status === "succeeded" ? "" : say(zh, ...status) + " · ") + consumption(record, zh);
+    const body = summary(record, zh) || consumption(record, zh);
+    return say(zh, "最近一次：", "Last run: ") + (record.status === "succeeded" ? "" : say(zh, ...status) + " · ") + body;
   }
   function open(api, day, zh = true) {
     const text = (cn, en) => say(zh, cn, en);
@@ -48,9 +85,9 @@
           const row = node("article", null, "usage-run");
           const state = names[r.status] || names.interrupted;
           const date = new Date(r.startedAt).toLocaleString(zh ? "zh-CN" : "en-US");
-          row.append(node("h3", `${date} · ${text(...state)}`), node("p", `${r.model || r.engine} · ${consumption(r, zh)}`));
+          row.append(node("h3", `${date} · ${text(...state)}`), node("p", `${r.model || r.engine} · ${summary(r, zh) || consumption(r, zh)}`));
           const details = [];
-          if (r.endedAt) details.push(text(`耗时 ${Math.max(0, Math.round((r.endedAt - r.startedAt) / 1000))} 秒`, `${Math.max(0, Math.round((r.endedAt - r.startedAt) / 1000))}s`));
+          if (r.endedAt) details.push(durationText(r, zh));
           if (r.status === "succeeded" && r.found != null) details.push(text(`新增 ${r.found} 条`, r.found === 1 ? "1 new item" : `${r.found} new items`));
           const u = r.usage;
           for (const [key, cn, en] of [["input", "输入", "Input"], ["output", "输出", "Output"], ["cached", "其中缓存读取", "Cached input subset"], ["written", "其中缓存写入", "Cache write subset"], ["reasoning", "其中推理", "Reasoning output subset"]]) {
@@ -74,7 +111,7 @@
     dialog.addEventListener("close", () => { dialog.remove(); if (focus?.isConnected) focus.focus(); });
     document.body.append(dialog); dialog.showModal(); load();
   }
-  const api = { consumption, label, open };
+  const api = { consumption, durationText, summary, label, open };
   if (typeof module === "object") module.exports = api;
   else root.DotjarUsage = api;
 })(typeof window === "object" ? window : globalThis);

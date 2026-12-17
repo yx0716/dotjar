@@ -187,6 +187,7 @@ function createApi(session, options = {}) {
       captureHotkey: "",
       mac: process.platform === "darwin",
       wording: session.config.wording,
+      theme: session.config.theme || "dark",
       fontFamily: session.config.fontFamily || "sans",
       fontScale: session.config.fontScale || 100,
       // "auto" leaves the choice to the browser's own language.
@@ -214,6 +215,7 @@ function createApi(session, options = {}) {
     saveSettings: (patch) => session.saveSettings(patch),
     keep: (id, edits) => session.keep(id, edits),
     rateItem: (id, rating) => session.rateItem(id, rating),
+    reviewNote: (file, patch) => session.reviewNote(file, patch),
     skip: (id, reason) => session.skip(id, reason),
     reopen: (id) => session.reopen(id),
     decideTerm: (entryOrId, status) => session.decideTerm(entryOrId, status),

@@ -53,7 +53,14 @@
   --veil-top: 0.72;
   --veil-bottom: 0.9;
   --glass: rgb(10 16 36 / 0.78);
+  --card-top: rgb(16 25 54 / 0.84);
+  --pop-bg: rgb(9 15 34 / 0.94);
+  --panel-bg: rgb(6 11 28 / 0.45);
   --well: rgb(4 7 18 / 0.5);
+  --input-bg: rgb(5 8 24 / 0.34);
+  --chip-bg: rgb(14 26 58 / 0.56);
+  --chip-bg-hover: rgb(18 34 74 / 0.72);
+  --constel-stroke: rgb(255 255 255 / 0.26);
 
   --ink: #f6f8ff;
   --soft: rgb(212 225 252 / 0.8);
@@ -90,27 +97,79 @@
   --card-w: min(800px, 100vw - 2 * var(--gutter));
 }
 
-@media (prefers-color-scheme: light) {
-  /* Deep sapphire twilight: keeps deep contrast so additive white/cyan starlight
-     sparkles cleanly on light-mode Macs without muddy rose/beige haze. */
-  :root {
-    --sky-top: #060b1d;
-    --sky-mid: #0b1533;
-    --sky-low: #102048;
-    --veil: 7 13 31;
-    --soft: rgb(220 232 255 / 0.84);
-    --faint: rgb(188 206 245 / 0.56);
-    --washes:
-      radial-gradient(66% 50% at 50% -6%, rgb(72 128 255 / 0.22), transparent 72%),
-      radial-gradient(48% 40% at 12% 24%, rgb(52 178 248 / 0.13), transparent 70%),
-      radial-gradient(52% 44% at 88% 82%, rgb(96 122 252 / 0.14), transparent 72%);
-    --river: 94 146 255, 110 172 255, 120 208 250, 162 190 255;
-    --river-core: 238 246 255;
-    --veil-top: 0.74;
-    --veil-bottom: 0.9;
-    --glass: rgb(11 19 44 / 0.8);
-    --well: rgb(5 10 24 / 0.48);
-  }
+html[data-theme="light"] {
+  color-scheme: light;
+
+  /* Codex CLI Light & VS Code Light / GitHub Light porcelain palette:
+     crisp paper surfaces, deep slate ink, high-contrast editorial accents. */
+  --sky-top: #f7f9fc;
+  --sky-mid: #f1f5f9;
+  --sky-low: #e9eff6;
+  --veil: 244 247 251;
+  --washes:
+    radial-gradient(62% 46% at 50% -6%, rgb(59 130 246 / 0.08), transparent 72%),
+    radial-gradient(44% 40% at 14% 20%, rgb(13 148 136 / 0.06), transparent 70%),
+    radial-gradient(48% 44% at 86% 84%, rgb(99 102 241 / 0.06), transparent 72%);
+  --river: 59 130 246, 13 148 136, 79 70 229, 37 99 235;
+  --river-core: 29 78 216;
+  --veil-top: 0.86;
+  --veil-bottom: 0.95;
+  --glass: rgb(255 255 255 / 0.92);
+  --card-top: rgb(255 255 255 / 0.97);
+  --pop-bg: rgb(255 255 255 / 0.98);
+  --panel-bg: rgb(248 250 252 / 0.92);
+  --well: rgb(241 245 249 / 0.9);
+  --input-bg: #ffffff;
+  --chip-bg: rgb(255 255 255 / 0.92);
+  --chip-bg-hover: rgb(241 245 249 / 0.98);
+  --constel-stroke: rgb(37 99 235 / 0.28);
+
+  --ink: #0f172a;
+  --soft: #334155;
+  --faint: #64748b;
+  --line: rgb(15 23 42 / 0.1);
+  --fill: rgb(15 23 42 / 0.055);
+  --fill-strong: rgb(15 23 42 / 0.1);
+  --glass-edge: rgb(15 23 42 / 0.12);
+  --glass-rim: rgb(255 255 255 / 0.9);
+  --glass-shadow: 0 22px 54px -18px rgb(15 23 42 / 0.14), 0 2px 8px rgb(15 23 42 / 0.06);
+  --solid: #0f172a;
+  --on-solid: #ffffff;
+
+  --craft: #b45309;
+  --strategy: #0f766e;
+  --lesson: #1d4ed8;
+  --trap: #be123c;
+  --memory: #6d28d9;
+  --accent: var(--lesson);
+}
+html[data-theme="light"] .twinkles {
+  display: none;
+}
+html[data-theme="light"] .tab[aria-selected="true"] {
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 0.1), inset 0 0 0 1px rgb(15 23 42 / 0.08);
+  color: var(--ink);
+}
+html[data-theme="light"] .btn.primary kbd {
+  background: rgb(255 255 255 / 0.18);
+}
+html[data-theme="light"] .card::before {
+  opacity: 0.45;
+}
+html[data-theme="light"] .update-dialog::backdrop {
+  background: rgb(15 23 42 / 0.28);
+}
+html[data-theme="light"] .row-ag-pill {
+  color: color-mix(in srgb, var(--ag-c, var(--lesson)) 82%, #0f172a);
+}
+html[data-theme="light"] .row-trig-tag[data-trig="global-rule"] {
+  color: #1d4ed8;
+  background: rgb(37 99 235 / 0.1);
+}
+html[data-theme="light"] .row-trig-tag[data-trig="auto-memory"] {
+  color: #b45309;
+  background: rgb(217 119 6 / 0.11);
 }
 
 * {
@@ -311,7 +370,7 @@ body {
   top: calc(100% + 10px);
   padding: 16px 16px 14px;
   border-radius: 22px;
-  background: rgb(9 15 34 / 0.92);
+  background: var(--pop-bg);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim), inset 0 0 0 1px var(--glass-edge);
   backdrop-filter: blur(32px) saturate(1.5);
   animation: drop-in 0.16s ease-out;
@@ -506,7 +565,7 @@ button {
   gap: 3px;
   padding: 4px;
   border-radius: 999px;
-  background: rgb(6 10 24 / 0.56);
+  background: var(--panel-bg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px var(--line);
   backdrop-filter: blur(18px);
 }
@@ -568,7 +627,7 @@ button {
 }
 .tool.is-neon {
   border-color: color-mix(in srgb, var(--strategy) 32%, transparent);
-  background: color-mix(in srgb, var(--strategy) 9%, rgb(8 14 32 / 0.45));
+  background: color-mix(in srgb, var(--strategy) 10%, var(--panel-bg));
   color: var(--ink);
 }
 .tool.is-neon .is-spark {
@@ -658,7 +717,7 @@ button {
   margin: -2px 2px 4px;
   padding: 8px 10px 9px;
   border-radius: 12px;
-  background: rgb(4 8 20 / 0.38);
+  background: var(--well);
   border: 1px solid var(--line);
 }
 .eng-tiers > span {
@@ -850,8 +909,8 @@ kbd {
   flex-direction: column;
   padding: clamp(18px, 2.6vh, 34px) clamp(24px, 3vw, 44px) clamp(16px, 2.3vh, 28px);
   border-radius: 30px;
-  background: linear-gradient(180deg, rgb(16 25 54 / 0.84), var(--glass));
-  box-shadow: var(--glass-shadow), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  background: linear-gradient(180deg, var(--card-top), var(--glass));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim);
   backdrop-filter: blur(32px) saturate(1.45);
 }
 
@@ -1180,11 +1239,11 @@ kbd {
 .card-sec {
   padding: 12px 15px;
   border-radius: 14px;
-  background: rgb(164 196 255 / 0.04);
+  background: var(--fill);
   border: 1px solid var(--line);
 }
 .card-sec.is-action {
-  background: color-mix(in srgb, var(--k, var(--accent)) 6%, rgb(8 14 32 / 0.55));
+  background: color-mix(in srgb, var(--k, var(--accent)) 7%, var(--panel-bg));
   border-color: color-mix(in srgb, var(--k, var(--accent)) 28%, var(--line));
 }
 .card-sec .sec-head {
@@ -1313,8 +1372,8 @@ kbd {
 
 .card-episode {
   border-radius: 11px;
-  border: 1px solid rgb(176 204 255 / 0.1);
-  background: rgb(4 8 20 / 0.36);
+  border: 1px solid var(--line);
+  background: var(--well);
   font-size: calc(14px * var(--font-scale, 1));
   color: var(--soft);
 }
@@ -1431,16 +1490,16 @@ kbd {
   gap: 2px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgb(164 196 255 / 0.045);
+  background: var(--fill);
   border: 1px solid var(--line);
 }
 .rate-gem {
   padding: 1px 3px;
   border: 0;
   background: none;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
-  color: rgb(180 198 240 / 0.28);
+  color: color-mix(in srgb, var(--faint) 52%, transparent);
   cursor: pointer;
   transition: color 0.12s, transform 0.12s;
 }
@@ -1458,7 +1517,7 @@ kbd {
   padding: 2px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgb(164 196 255 / 0.045);
+  background: var(--fill);
   font-size: 12px;
   color: var(--soft);
   cursor: pointer;
@@ -1762,7 +1821,7 @@ kbd {
   overflow: visible;
 }
 .f-dust circle {
-  fill: #fff;
+  fill: var(--ink);
 }
 .f-net {
   animation: sweep 5.6s ease-in-out infinite alternate;
@@ -1845,7 +1904,7 @@ kbd {
   flex-direction: column;
   padding: 15px 16px 12px;
   border-radius: 18px;
-  background: rgb(6 11 28 / 0.45);
+  background: var(--panel-bg);
   border: 1px solid var(--line);
 }
 .settled-col-head {
@@ -2396,7 +2455,7 @@ button.growth-content:hover span {
 /* The stars one thing yielded, joined up like a small constellation. */
 .constel {
   fill: none;
-  stroke: rgb(255 255 255 / 0.26);
+  stroke: var(--constel-stroke);
   stroke-width: 1;
 }
 
@@ -3270,7 +3329,7 @@ button.growth-content:hover span {
   padding: 7px 11px;
   border: 1px solid var(--glass-edge);
   border-radius: 10px;
-  background: rgb(5 8 24 / 0.34);
+  background: var(--input-bg);
   color: var(--ink);
   font: 14px/1.45 var(--sans);
   user-select: text;
@@ -3650,18 +3709,18 @@ textarea::placeholder {
   align-items: center;
   gap: 2px;
   padding: 2px 5px 2px 3px;
-  border: 1px solid rgb(120 198 255 / 0.2);
+  border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: rgb(14 26 58 / 0.56);
+  background: var(--chip-bg);
   transition: border-color 0.14s, background 0.14s;
 }
 .lex-chip:hover {
-  border-color: rgb(138 214 255 / 0.42);
-  background: rgb(18 34 74 / 0.72);
+  border-color: color-mix(in srgb, var(--lesson) 38%, var(--glass-edge));
+  background: var(--chip-bg-hover);
 }
 .lex-chip.is-kept {
   border-color: color-mix(in srgb, var(--strategy) 42%, transparent);
-  background: color-mix(in srgb, var(--strategy) 11%, rgb(10 18 42 / 0.6));
+  background: color-mix(in srgb, var(--strategy) 11%, var(--chip-bg));
 }
 .lex-chip-dom {
   padding: 1px 8px;
@@ -3938,11 +3997,30 @@ textarea::placeholder {
   left: var(--gutter);
   max-width: 70vw;
   padding: 2px 10px;
-  border: 1px solid rgb(180 206 255 / 0.18);
+  border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: rgb(7 12 28 / 0.68);
+  background: var(--pop-bg);
   backdrop-filter: blur(12px);
   color: var(--soft);
   font: 500 11px/1.4 var(--sans);
   pointer-events: none;
+}
+.overview-telemetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--soft);
+  font: 500 12.5px/1.45 var(--round);
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.overview-telemetry:hover {
+  background: var(--fill-strong);
+  border-color: var(--glass-edge);
+  color: var(--ink);
 }

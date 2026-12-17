@@ -27,6 +27,11 @@ test("provider cache/reasoning counts are not double-counted; absent is not zero
   assert.match(display.consumption({ usage: codex }), /115 tokens/);
   assert.equal(display.consumption({ usage: null }), "消耗暂不可获取");
   assert.match(display.consumption({ usage: normalize("openai", { prompt_tokens: 0, completion_tokens: 0 }) }), /^0 tokens$/);
+  const timedRecord = { status: "succeeded", startedAt: 1000, endedAt: 54700, usage: codex };
+  assert.equal(display.summary(timedRecord, true), "消耗 115 tokens · 用时 54 秒");
+  assert.equal(display.summary(timedRecord, false), "115 tokens · 54s");
+  assert.equal(display.label(timedRecord, true), "最近一次：消耗 115 tokens · 用时 54 秒");
+  assert.equal(display.label(timedRecord, false), "Last run: 115 tokens · 54s");
 });
 
 test("each attempt survives retries, invalid answers and cancellation without storing content", async () => {

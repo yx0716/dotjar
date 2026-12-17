@@ -358,8 +358,8 @@ function buildProjectMaterial(cfg, group, win) {
 function buildProjectPrompt({ projectLabel: label, days, material, primaryRuleTarget, tasteBlock = "", compactTaste = false, language }) {
   const inEnglish = language === "en";
   const langInstruction = inEnglish
-    ? "Write every JSON field and Markdown section in crisp, plain English. For synthesis.markdown use headings: ## Core Contradiction & Constraints / ## Turning Points & Falsified Hypotheses / ## Underlying Mechanism & Reusable Model / ## Boundaries & Counterexamples."
-    : "所有字段与 Markdown 正文使用平实、克制的中文工程语言（全角标点）。严禁使用「赋能」「抓手」「闭环」「核心本质」「不是……而是……」等口号式排比或空洞套话。";
+    ? "Write every JSON field and Markdown section in crisp, plain-spoken English (clear subject-verb-object sentences; never cryptic internal shorthand or bureaucratic jargon). For synthesis.markdown use headings: ## Core Contradiction & Constraints / ## Turning Points & Falsified Hypotheses / ## Underlying Mechanism & Reusable Model / ## Boundaries & Counterexamples."
+    : "所有字段与 Markdown 正文必须说大白话、简洁清晰（全角标点）：主谓宾写全，让没参加当天对话的人一眼看懂「谁 / 哪个模块 → 做了什么 → 结果怎样」；严禁生造电报体缩略黑话（如「同窗回填」「口径收敛」「门禁对齐」），严禁使用「赋能」「抓手」「闭环」「核心本质」或对仗排比等口号式套话。";
 
   return `${DOTJAR_MARKER}
 你在协助工程师对项目「${label}」过去 ${days} 天的一轮开发战役做第一性原理复盘。
@@ -533,6 +533,7 @@ async function distillProject(cfg = config.load(), projectRef, options = {}) {
     signal: options.signal,
     run: options.run,
     onText,
+    onUsage: options.onUsage,
   });
 
   try {
@@ -540,13 +541,22 @@ async function distillProject(cfg = config.load(), projectRef, options = {}) {
     if (Array.isArray(parsed.tasteRules)) taste.applyCompactedRules(parsed.tasteRules);
     const existing = loadProjectRecord(group.id);
     const normalized = normalizeProjectRetro(parsed, material.git.rules.primaryTarget, existing?.retro);
+    const endedAt = Date.now();
+    const finalDurationMs =
+      typeof res.durationMs === "number" && res.durationMs >= 0
+        ? res.durationMs
+        : runRecord?.startedAt
+          ? Math.max(0, endedAt - runRecord.startedAt)
+          : null;
+    const finalUsage = res.usage || runRecord?.usage || null;
     const retro = {
       ...normalized,
-      generatedAt: Date.now(),
+      generatedAt: endedAt,
       days,
       model: res.model || cfg.model || null,
       costUsd: res.costUsd == null ? null : res.costUsd,
-      durationMs: res.durationMs || null,
+      durationMs: finalDurationMs,
+      usage: finalUsage,
       commitsAnalyzed: material.git.commits.length,
       sessionsAnalyzed: group.sessions.length,
       savedFile: existing?.retro?.savedFile || "",
@@ -559,12 +569,13 @@ async function distillProject(cfg = config.load(), projectRef, options = {}) {
       retro,
     });
     const foundCount = retro.rulePatches.length + (retro.synthesis.markdown ? 1 : 0);
-    require("./runs").update(runRecord, { status: "succeeded", endedAt: Date.now(), found: foundCount });
+    require("./runs").update(runRecord, { status: "succeeded", endedAt, found: foundCount });
     return {
       project: summarizeGroup(group, cfg),
       detail: formatProjectDetail(cfg, saved, group),
       costUsd: res.costUsd,
-      durationMs: res.durationMs,
+      durationMs: finalDurationMs,
+      usage: finalUsage,
     };
   } catch (err) {
     require("./runs").update(runRecord, { status: "failed", endedAt: Date.now() });

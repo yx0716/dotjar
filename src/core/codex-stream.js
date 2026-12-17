@@ -40,7 +40,7 @@ function runCodexStream({ codexPath, model, effort = "low", prompt, cwd, timeout
         send({ method: "initialized", params: {} });
         send({ id: 2, method: "thread/start", params: {
           ...(model ? { model } : {}), cwd, ephemeral: true, approvalPolicy: "never", sandbox: "read-only",
-          developerInstructions: "Analyze only the material in the user message. Do not use tools. Reply with the requested JSON only.",
+          developerInstructions: "Analyze only the material in the user message. Do not use tools. Write clear, natural, plain-spoken sentences—never cryptic shorthand, subjectless telegraph fragments, or bureaucratic jargon. Reply with the requested JSON only.",
           config: { web_search: "disabled", model_reasoning_effort: effort },
         } });
       } else if (message.id === 2 && message.result) {

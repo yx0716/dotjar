@@ -173,6 +173,11 @@
             if (next.status === "succeeded") {
               if (next.result?.detail && next.result.detail.id === st.selectedId) applyDetail(next.result.detail);
               await loadList(true);
+              const T = getT();
+              const runSum = root.DotjarUsage?.summary
+                ? root.DotjarUsage.summary({ usage: next.result?.usage || next.result?.detail?.retro?.usage, durationMs: next.result?.durationMs || next.result?.detail?.retro?.durationMs }, T.lang !== "en")
+                : "";
+              if (T.projDoneToast) toast(T.projDoneToast(runSum));
             } else if (next.status === "cancelled") {
               toast(getT().cancelled);
               if (isActiveTab()) render();
@@ -197,7 +202,9 @@
       if (node) {
         const secs = Math.max(0, Math.round((Date.now() - st.job.startedAt) / 1000));
         const stageText = T.projStages[st.job.stage] || T.projStages.analyzing;
-        node.textContent = T.projRunning(secs, stageText);
+        const tok = st.job.usage?.total;
+        const tokText = typeof tok === "number" ? ` · ${tok.toLocaleString(T.lang === "en" ? "en-US" : "zh-CN")} tokens` : "";
+        node.textContent = T.projRunning(secs, stageText) + tokText;
       }
     }
 
@@ -291,7 +298,11 @@
                   <h3 class="proj-title">${esc(currentSummary.label)}</h3>
                   <p class="proj-meta">${esc(T.projMeta(currentSummary.sessions, currentSummary.turns, currentSummary.correctionTurns, currentSummary.activeDays))}${
                     currentSummary.ruleFiles?.length ? ` · ${esc(currentSummary.ruleFiles.join(" / "))}` : ""
-                  }${retro ? ` · ${esc(T.projSince(currentSummary.turnsSinceRetro))}` : ""}</p>
+                  }${retro ? ` · ${esc(T.projSince(currentSummary.turnsSinceRetro))}` : ""}${
+                    retro && root.DotjarUsage?.summary && root.DotjarUsage.summary(retro, T.lang !== "en")
+                      ? ` · ⚡ ${esc(root.DotjarUsage.summary(retro, T.lang !== "en"))}`
+                      : ""
+                  }</p>
                 </div>
                 <div class="proj-cta">
                   ${

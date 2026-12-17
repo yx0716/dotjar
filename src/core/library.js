@@ -231,9 +231,19 @@ function collect(cfg, language) {
   for (const note of notes) dayOf(note.day).notes.push(note);
 
   const noteFiles = new Set(notes.map((n) => n.file));
+  const keptMeta = new Map();
   const hidden = ledger.hiddenPaths();
   const agentTallies = new Map();
   for (const bed of ledger.listDays()) {
+    for (const item of bed.items || []) {
+      if (item.status === "kept" && item.file) {
+        keptMeta.set(item.file, {
+          id: item.id,
+          rating: item.rating || null,
+          reviewedAt: item.reviewedAt || 0,
+        });
+      }
+    }
     for (const s of bed.settled) {
       if (!s.path || noteFiles.has(s.path) || hidden.has(s.path)) continue;
       const pointer = {
@@ -258,6 +268,14 @@ function collect(cfg, language) {
     }
   }
   const days = [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+  for (const note of notes) {
+    const km = keptMeta.get(note.file);
+    if (km) {
+      note.itemId = km.id;
+      note.rating = km.rating;
+      note.reviewedAt = km.reviewedAt;
+    }
+  }
   for (const d of days) d.notes.sort((a, b) => b.mtime - a.mtime);
   const agentGroups = [...agentTallies.entries()]
     .map(([id, count]) => ({ id, count, name: id === "unknown" ? "" : AGENT_NAME[id] || id }))
@@ -281,6 +299,7 @@ function collect(cfg, language) {
     lexiconDomains,
     depositDir: config.tildify(config.depositDir(cfg)),
     wording: cfg.wording,
+    theme: cfg.theme || "dark",
     fontFamily: cfg.fontFamily || "sans",
     fontScale: cfg.fontScale || 100,
     language: resolvedLang,
@@ -312,15 +331,20 @@ function renderChart(model, today, T) {
   return `<div class="chart" aria-hidden="true">${cols.join("")}</div>`;
 }
 
-function renderNote(note, T) {
+function renderNote(note, T, dayLabel = "") {
   const l = links(note.file);
-  const from = note.projects.length ? `<span>${esc(T.from(note.projects))}</span>` : "";
+  const fromText = note.projects.length ? T.from(note.projects) : "";
+  const from = fromText ? `<span>${esc(fromText)}</span>` : "";
+  const score = (note.rating && note.rating.score) || 0;
+  const tags = (note.rating && Array.isArray(note.rating.tags) ? note.rating.tags : []).join(",");
+  const reviewedAt = note.reviewedAt || (note.rating && note.rating.at) || 0;
+  const badgeText = score ? `★${score}` : reviewedAt ? T.libRoamReviewedTag || "" : "";
   return `
-      <article class="item note" id="${markdown.anchorFor(note.file)}" data-kind="${note.kind}" data-by="you">
+      <article class="item note" id="${markdown.anchorFor(note.file)}" data-kind="${note.kind}" data-by="you" data-file="${esc(note.file)}" data-day="${esc(note.day)}" data-day-label="${esc(dayLabel)}" data-from="${esc(fromText)}" data-kind-label="${esc(T.kinds[note.kind] || note.kind)}" data-score="${score}" data-tags="${esc(tags)}" data-reviewed-at="${reviewedAt}">
         <details>
           <summary>
             <i class="dot"></i>
-            <span class="t">${esc(note.title)}</span>
+            <span class="t">${esc(note.title)}${badgeText ? `<b class="roam-mark">${esc(badgeText)}</b>` : ""}</span>
             ${note.payoff ? `<span class="p">${esc(note.payoff)}</span>` : ""}
           </summary>
           <div class="md">${note.html}</div>
@@ -430,10 +454,11 @@ function renderPage(model, now = new Date()) {
     .filter((d) => d.notes.length > 0)
     .map((d) => {
       const [date, weekday] = T.libDay(d.day);
+      const dayLabel = `${date} ${weekday}`;
       return `
         <section class="day">
           <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
-          ${d.notes.map((n) => renderNote(n, T)).join("")}
+          ${d.notes.map((n) => renderNote(n, T, dayLabel)).join("")}
         </section>`;
     })
     .join("");
@@ -509,6 +534,8 @@ function renderPage(model, now = new Date()) {
   const lexHtml = renderLexiconSection({ ...model, lexiconDomains: lexDomains }, T);
   const lexSum = lexList.length ? `${gap}${esc(T.libLexiconSum(lexList.length, lexDomains.length))}` : "";
 
+  const themePref = ["auto", "dark", "light"].includes(model.theme) ? model.theme : "dark";
+  const themeInit = themePref === "light" ? "light" : "dark";
   const fontAttr = ["sans", "kai", "serif", "mono"].includes(model.fontFamily) ? model.fontFamily : "sans";
   const scaleNum = Math.max(85, Math.min(135, Math.round(Number(model.fontScale) || 100)));
   const scaleCss = (scaleNum / 100).toFixed(3);
@@ -521,6 +548,39 @@ function renderPage(model, now = new Date()) {
     .map(([id, lbl]) => `<option value="${id}"${id === fontAttr ? " selected" : ""}>${esc(lbl)}</option>`)
     .join("");
 
+  const roamBtnHtml =
+    model.notes > 0
+      ? `<button class="roam-btn" id="start-roam" type="button">✦ ${esc(T.libRoamBtn)} <b>${model.notes}</b></button>`
+      : "";
+  const roamI18n = JSON.stringify({
+    title: T.libRoamTitle,
+    sub: T.libRoamSub,
+    orderPending: T.libRoamOrderPending,
+    orderRandom: T.libRoamOrderRandom,
+    orderRecent: T.libRoamOrderRecent,
+    scopeFiltered: T.libRoamScopeFiltered,
+    scopeAll: T.libRoamScopeAll,
+    approveNext: T.libRoamApproveNext,
+    skipNext: T.libRoamSkipNext,
+    prev: T.libRoamPrev,
+    prune: T.libRoamPrune,
+    reviewedTag: T.libRoamReviewedTag,
+    approvedToast: T.libRoamApprovedToast,
+    doneTitle: T.libRoamDoneTitle,
+    again: T.libRoamAgain,
+    exit: T.libRoamExit,
+    close: T.overviewClose || (T.lang === "zh" ? "关闭" : "Close"),
+    usefulWhen: T.usefulWhen,
+    rateLabel: T.rateLabel,
+    posTags: T.posTags,
+    progTpl: T.libRoamProgress("{c}", "{t}", "{r}", "__PRUNE__"),
+    progBaseTpl: T.libRoamProgress("{c}", "{t}", "{r}", 0),
+    doneTpl: T.libRoamDoneBody("{r}", "__PRUNE__"),
+    doneBaseTpl: T.libRoamDoneBody("{r}", 0),
+    themeLight: T.themeBtnLight,
+    themeDark: T.themeBtnDark,
+  }).replace(/</g, "\\u003c");
+
   return `<!doctype html>
 <html lang="${T.lang === "zh" ? "zh-CN" : "en"}">
 <head>
@@ -529,9 +589,12 @@ function renderPage(model, now = new Date()) {
 <title>${esc(T.library)}</title>
 <style>${LIBRARY_CSS}</style>
 </head>
-<body data-font="${fontAttr}" data-scale="${scaleNum}" style="--font-scale:${scaleCss}" data-removed="${esc(T.libRemoved)}" data-term-removed="${esc(T.libTermRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
+<body data-theme="${themeInit}" data-theme-pref="${themePref}" data-font="${fontAttr}" data-scale="${scaleNum}" style="--font-scale:${scaleCss}" data-removed="${esc(T.libRemoved)}" data-term-removed="${esc(T.libTermRemoved)}" data-hidden="${esc(T.libHidden)}" data-undo="${esc(T.undo)}" data-reveal-label="${esc(T.reveal)}">
 <header class="top">
-  <h1>${esc(T.library)}</h1>
+  <div class="top-head">
+    <h1>${esc(T.library)}</h1>
+    ${roamBtnHtml}
+  </div>
   <p class="sum">${esc(T.libSummary(model.notes, model.pointers))}${lexSum}${gap}${esc(stamp)}</p>
   ${renderChart(model, today, T)}
 </header>
@@ -539,6 +602,7 @@ function renderPage(model, now = new Date()) {
   <input id="q" type="search" aria-label="${esc(T.libSearch)}" placeholder="${esc(T.libSearch)}" autocomplete="off" spellcheck="false">
   <div class="chips">${lexChip}${chips}<button class="chip" type="button" data-by="you" aria-pressed="false">${esc(T.onlyMine)}</button></div>
   <div class="type-ctrl" aria-label="${esc(T.fontBtn || "Aa")}">
+    <button type="button" id="lib-theme" title="${esc(T.themeHint || "Theme")}">${esc(themeInit === "light" ? T.themeBtnDark : T.themeBtnLight)}</button>
     <select id="lib-font" aria-label="${esc(T.fontFamilyLabel || "Font")}">${fontOpts}</select>
     <button type="button" data-scale-step="-5" aria-label="A-">A-</button>
     <button type="button" id="lib-scale" data-scale-reset="100">${scaleNum}%</button>
@@ -551,7 +615,9 @@ function renderPage(model, now = new Date()) {
   <p class="none" hidden>${esc(T.libNone)}</p>
 </main>
 <footer>${esc(T.libFooter(model.depositDir, T.library))}</footer>
+<dialog class="roam-dialog" id="roam-dialog" aria-label="${esc(T.libRoamTitle)}"></dialog>
 <div class="snack" role="status" hidden><span></span><button type="button">${esc(T.undo)}</button></div>
+<script id="roam-i18n" type="application/json">${roamI18n}</script>
 <script>${LIBRARY_JS}</script>
 </body>
 </html>
@@ -619,20 +685,60 @@ const LIBRARY_CSS = `
 [data-font="kai"]{--reading-font:var(--hand)}
 [data-font="serif"]{--reading-font:var(--serif)}
 [data-font="mono"]{--reading-font:var(--mono)}
-@media (prefers-color-scheme: light) {
-  :root {
-    --sky-top: #060b1d;
-    --sky-mid: #0b1533;
-    --sky-low: #102048;
-    --veil: 7 13 31;
-    --soft: rgb(220 232 255 / 0.84);
-    --faint: rgb(188 206 245 / 0.56);
-    --washes:
-      radial-gradient(66% 50% at 50% -6%, rgb(72 128 255 / 0.22), transparent 72%),
-      radial-gradient(48% 40% at 12% 24%, rgb(52 178 248 / 0.13), transparent 70%),
-      radial-gradient(52% 44% at 88% 82%, rgb(96 122 252 / 0.14), transparent 72%);
-    --glass: rgb(11 19 44 / 0.8);
-  }
+html[data-theme="light"], body[data-theme="light"] {
+  color-scheme: light;
+  --sky-top: #f7f9fc;
+  --sky-mid: #f1f5f9;
+  --sky-low: #e9eff6;
+  --veil: 244 247 251;
+  --washes:
+    radial-gradient(62% 46% at 50% -6%, rgb(59 130 246 / 0.08), transparent 72%),
+    radial-gradient(44% 40% at 14% 20%, rgb(13 148 136 / 0.06), transparent 70%),
+    radial-gradient(48% 44% at 86% 84%, rgb(99 102 241 / 0.06), transparent 72%);
+  --glass: rgb(255 255 255 / 0.94);
+  --ink: #0f172a;
+  --soft: #334155;
+  --faint: #64748b;
+  --line: rgb(15 23 42 / 0.1);
+  --fill: rgb(15 23 42 / 0.055);
+  --fill-strong: rgb(15 23 42 / 0.1);
+  --glass-edge: rgb(15 23 42 / 0.12);
+  --glass-shadow: 0 22px 54px -18px rgb(15 23 42 / 0.14), 0 2px 8px rgb(15 23 42 / 0.06);
+  --solid: #0f172a;
+  --on-solid: #ffffff;
+  --craft: #b45309;
+  --strategy: #0f766e;
+  --lesson: #1d4ed8;
+  --trap: #be123c;
+  --memory: #6d28d9;
+}
+html[data-theme="light"] body::before, body[data-theme="light"]::before {
+  background: var(--washes), linear-gradient(to bottom, var(--sky-top), var(--sky-mid) 56%, var(--sky-low));
+}
+html[data-theme="light"] .lib-col, body[data-theme="light"] .lib-col {
+  background: rgb(248 250 252 / 0.88);
+}
+html[data-theme="light"] .card-sec.is-action, body[data-theme="light"] .card-sec.is-action {
+  background: color-mix(in srgb, var(--k, var(--accent)) 7%, #ffffff);
+}
+html[data-theme="light"] .chain-flow, body[data-theme="light"] .chain-flow,
+html[data-theme="light"] .card-episode, body[data-theme="light"] .card-episode {
+  background: rgb(241 245 249 / 0.88);
+}
+html[data-theme="light"] .type-ctrl select option, body[data-theme="light"] .type-ctrl select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+html[data-theme="light"] .ag-pill, body[data-theme="light"] .ag-pill {
+  color: color-mix(in srgb, var(--ag-c, var(--lesson)) 82%, #0f172a);
+}
+html[data-theme="light"] .trig-pill[data-trig="global-rule"], body[data-theme="light"] .trig-pill[data-trig="global-rule"] {
+  color: #1d4ed8;
+  background: rgb(37 99 235 / 0.1);
+}
+html[data-theme="light"] .trig-pill[data-trig="auto-memory"], body[data-theme="light"] .trig-pill[data-trig="auto-memory"] {
+  color: #b45309;
+  background: rgb(217 119 6 / 0.11);
 }
 :lang(en){--hand:var(--sans);--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 *{box-sizing:border-box}
@@ -707,8 +813,49 @@ body{isolation:isolate;margin:0 auto;max-width:1320px;padding:64px 28px 96px;col
 .type-ctrl button{padding:2px 7px;border:0;border-radius:999px;background:transparent;color:var(--soft);font:600 12px/1.4 var(--round);cursor:pointer}
 .type-ctrl button:hover{background:var(--fill-strong);color:var(--ink)}
 [data-kind=craft],[data-kind=rule]{--k:var(--craft)}[data-kind=strategy],[data-kind=skill]{--k:var(--strategy)}[data-kind=lesson],[data-kind=note]{--k:var(--lesson)}[data-kind=trap]{--k:var(--trap)}[data-kind=memory]{--k:var(--memory)}
+.top-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
 h1{margin:0;font-family:var(--display);font-size:52px;font-weight:400;letter-spacing:.02em;line-height:1.1}
 .sum{margin:14px 0 0;color:var(--soft)}
+.roam-btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border:1px solid color-mix(in srgb,var(--craft) 40%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--craft) 13%,var(--glass));color:var(--ink);font:600 14.5px/1.3 var(--sans);cursor:pointer;box-shadow:0 6px 20px -8px rgb(0 0 0 / 0.25);transition:transform .12s,background .14s}
+.roam-btn b{padding:2px 8px;border-radius:999px;background:var(--fill-strong);font:600 12.5px/1.2 var(--round);color:var(--soft)}
+.roam-btn:hover{background:color-mix(in srgb,var(--craft) 22%,var(--glass));transform:translateY(-1px)}
+.roam-mark{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--craft) 16%,transparent);border:1px solid color-mix(in srgb,var(--craft) 35%,transparent);font:600 11.5px/1.4 var(--round);color:var(--craft);vertical-align:middle}
+.roam-dialog{width:min(820px,calc(100vw - 32px));max-height:calc(100vh - 40px);margin:auto;padding:24px 28px 22px;border:1px solid var(--glass-edge);border-radius:26px;background:var(--glass);color:var(--ink);box-shadow:var(--glass-shadow);backdrop-filter:blur(32px) saturate(1.5);-webkit-backdrop-filter:blur(32px) saturate(1.5);overflow-y:auto}
+.roam-dialog::backdrop{background:rgb(8 13 28 / 0.62);backdrop-filter:blur(6px)}
+html[data-theme="light"] .roam-dialog::backdrop,body[data-theme="light"] .roam-dialog::backdrop{background:rgb(15 23 42 / 0.3)}
+.roam-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.roam-top h2{margin:0;font-size:20px;font-weight:600}
+.roam-top p{margin:4px 0 0;font-size:13.5px;color:var(--faint)}
+.roam-close{padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--fill);color:var(--soft);font:500 13px/1.3 var(--sans);cursor:pointer}
+.roam-close:hover{background:var(--fill-strong);color:var(--ink)}
+.roam-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 12px}
+.roam-pills{display:flex;flex-wrap:wrap;gap:6px}
+.roam-pill{padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--soft);font:500 12.5px/1.3 var(--sans);cursor:pointer}
+.roam-pill.is-on{background:var(--solid);border-color:transparent;color:var(--on-solid)}
+.roam-prog{font:600 13px/1.4 var(--round);color:var(--faint)}
+.roam-bar{height:4px;border-radius:999px;background:var(--fill-strong);overflow:hidden;margin-bottom:18px}
+.roam-bar i{display:block;height:100%;background:var(--accent);transition:width .2s ease}
+.roam-card{padding:20px 22px;border-radius:20px;background:var(--fill);border:1px solid var(--line)}
+.roam-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;font-size:13px;color:var(--faint)}
+.roam-kind{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:color-mix(in srgb,var(--k,var(--accent)) 16%,transparent);font-weight:600;color:var(--k,var(--accent))}
+.roam-title{margin:0 0 8px;font-family:var(--reading-font,var(--sans));font-size:calc(23px * var(--font-scale,1));font-weight:650;line-height:1.4;color:var(--ink)}
+.roam-payoff{margin:0 0 14px;padding:7px 12px;border-radius:10px;background:var(--fill);font-size:calc(15px * var(--font-scale,1));color:var(--soft)}
+.roam-payoff b{margin-right:8px;font-size:12.5px;color:var(--k,var(--accent))}
+.roam-card .md{padding:0;max-width:none}
+.roam-rate{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
+.roam-gem{padding:2px 5px;border:0;background:none;font-size:16px;color:var(--faint);opacity:.45;cursor:pointer}
+.roam-gem.is-lit{color:var(--craft);opacity:1}
+.roam-tag{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--soft);font:500 12.5px/1.3 var(--sans);cursor:pointer}
+.roam-tag.is-on{border-color:color-mix(in srgb,var(--craft) 48%,transparent);background:color-mix(in srgb,var(--craft) 16%,transparent);color:var(--ink)}
+.roam-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px}
+.roam-act{display:inline-flex;align-items:center;gap:7px;padding:9px 16px;border:1px solid var(--line);border-radius:999px;background:var(--fill);color:var(--ink);font:600 14px/1.3 var(--sans);cursor:pointer}
+.roam-act:hover{background:var(--fill-strong)}
+.roam-act.is-primary{background:var(--solid);border-color:transparent;color:var(--on-solid)}
+.roam-act.is-danger{margin-left:auto;color:var(--trap);border-color:color-mix(in srgb,var(--trap) 30%,var(--line))}
+.roam-act.is-danger:hover{background:color-mix(in srgb,var(--trap) 12%,transparent)}
+.roam-done{padding:28px 16px;text-align:center}
+.roam-done h3{margin:0 0 10px;font-size:22px}
+.roam-done p{margin:0 0 22px;color:var(--soft)}
 .chart{display:flex;align-items:flex-end;gap:3px;min-height:44px;margin:34px 0 0;padding-bottom:1px}
 .col{flex:1;display:flex;flex-direction:column-reverse;align-items:center;gap:3px;min-width:0}
 .col i{width:7px;height:7px;border-radius:50%;background:var(--k);flex:none}
@@ -893,7 +1040,49 @@ const LIBRARY_JS = `
     });
   });
 
+  var roamDialog = document.getElementById("roam-dialog");
+  var roamBtn = document.getElementById("start-roam");
+  var themeBtn = document.getElementById("lib-theme");
+  var I18N = {};
+  try {
+    var i18nNode = document.getElementById("roam-i18n");
+    if (i18nNode) I18N = JSON.parse(i18nNode.textContent || "{}");
+  } catch (_) {}
+
+  function resolveTheme(pref) {
+    if (pref === "light" || pref === "dark") return pref;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  var curTheme = document.body.dataset.themePref || document.body.dataset.theme || "dark";
+  try {
+    var savedTheme = localStorage.getItem("dotjar.theme");
+    if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "auto") curTheme = savedTheme;
+  } catch (_) {}
+  function applyLibTheme(persist) {
+    var eff = resolveTheme(curTheme);
+    document.documentElement.dataset.theme = eff;
+    document.body.dataset.theme = eff;
+    if (themeBtn) themeBtn.textContent = eff === "light" ? (I18N.themeDark || "Dark") : (I18N.themeLight || "Light");
+    if (!persist) return;
+    try { localStorage.setItem("dotjar.theme", eff); } catch (_) {}
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      fetch("/api/saveSettings", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dotjar": "1" },
+        body: JSON.stringify({ args: [{ theme: eff }] })
+      }).catch(function () {});
+    }
+  }
+  applyLibTheme(false);
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      curTheme = resolveTheme(curTheme) === "light" ? "dark" : "light";
+      applyLibTheme(true);
+    });
+  }
+
   document.addEventListener("keydown", function (e) {
+    if (roamDialog && roamDialog.open) return;
     if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
   });
   var fontSel = document.getElementById("lib-font");
@@ -902,7 +1091,7 @@ const LIBRARY_JS = `
   var curFont = document.body.dataset.font || "sans";
   try {
     if (location.protocol === "file:") {
-      var savedF = localStorage.getItem("dotjar.fontFamily");
+      var savedF = localStorage.getItem("dotjar.fontFamily") || localStorage.getItem("dotjar.font");
       var savedS = Number(localStorage.getItem("dotjar.fontScale"));
       if (savedF) curFont = savedF;
       if (savedS >= 85 && savedS <= 135) curScale = savedS;
@@ -962,8 +1151,7 @@ const LIBRARY_JS = `
   window.addEventListener("hashchange", reveal);
   reveal();
 
-  // Served by dotjar (not opened as a file): things can be revealed in Finder or taken out again.
-  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  var isHttp = location.protocol === "http:" || location.protocol === "https:";
   document.addEventListener("click", function (e) {
     var cp = e.target.closest && e.target.closest("[data-copy-snippet]");
     if (cp && navigator.clipboard) {
@@ -975,6 +1163,290 @@ const LIBRARY_JS = `
       });
     }
   });
+  var snack = document.querySelector(".snack");
+  var last = null;
+  var timer = null;
+  function call(name, arg, arg2) {
+    var payload = arguments.length > 2 ? [arg, arg2] : [arg];
+    return fetch("/api/" + name, { method: "POST", headers: { "content-type": "application/json", "x-dotjar": "1" }, body: JSON.stringify({ args: payload }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (!d.ok) throw new Error(d.error || "failed"); return d.value; });
+  }
+  function say(text, undo) {
+    if (!snack) return;
+    snack.querySelector("span").textContent = text;
+    snack.querySelector("button").hidden = !undo;
+    snack.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(function () { snack.hidden = true; last = null; }, 8000);
+  }
+  function escHtml(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // Roam & Audit mode: revisit and audit kept cards across days.
+  var roamState = { order: "pending", scope: "all", queue: [], idx: 0, reviewed: 0, pruned: 0 };
+  function localRoamMap() {
+    try { return JSON.parse(localStorage.getItem("dotjar.roam.v1") || "{}") || {}; } catch (_) { return {}; }
+  }
+  function saveLocalRoam(file, patch) {
+    try {
+      var m = localRoamMap();
+      m[file] = Object.assign(m[file] || {}, patch);
+      localStorage.setItem("dotjar.roam.v1", JSON.stringify(m));
+    } catch (_) {}
+  }
+  function syncBadgeOnNode(node) {
+    var tNode = node.querySelector(".t");
+    if (!tNode) return;
+    var old = tNode.querySelector(".roam-mark");
+    var sc = Number(node.dataset.score) || 0;
+    var rev = Number(node.dataset.reviewedAt) || 0;
+    var txt = sc ? "★" + sc : rev ? (I18N.reviewedTag || "✓") : "";
+    if (!txt) { if (old) old.remove(); return; }
+    if (!old) {
+      old = document.createElement("b");
+      old.className = "roam-mark";
+      tNode.appendChild(old);
+    }
+    old.textContent = txt;
+  }
+  // Hydrate offline review marks if any
+  (function () {
+    var m = localRoamMap();
+    items.forEach(function (node) {
+      if (node.dataset.by !== "you" || node.dataset.itemType === "lexicon") return;
+      var saved = m[node.dataset.file];
+      if (!saved) return;
+      if (saved.score && !Number(node.dataset.score)) node.dataset.score = String(saved.score);
+      if (saved.tags && !node.dataset.tags) node.dataset.tags = saved.tags.join(",");
+      if (saved.reviewedAt && !Number(node.dataset.reviewedAt)) node.dataset.reviewedAt = String(saved.reviewedAt);
+      syncBadgeOnNode(node);
+    });
+  })();
+
+  function eligibleNotes(scope) {
+    return items.filter(function (node) {
+      if (node.dataset.by !== "you" || node.dataset.itemType === "lexicon") return false;
+      if (node.classList.contains("is-removed-perm")) return false;
+      if (scope === "filtered" && node.hidden) return false;
+      return true;
+    });
+  }
+  function buildRoamQueue() {
+    var pool = eligibleNotes(roamState.scope).slice();
+    if (roamState.order === "random") {
+      for (var i = pool.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+    } else if (roamState.order === "pending") {
+      pool.sort(function (a, b) {
+        var ar = (Number(a.dataset.reviewedAt) || 0) || ((Number(a.dataset.score) || 0) ? 1 : 0);
+        var br = (Number(b.dataset.reviewedAt) || 0) || ((Number(b.dataset.score) || 0) ? 1 : 0);
+        if ((ar === 0) !== (br === 0)) return ar === 0 ? -1 : 1;
+        return ar - br;
+      });
+    }
+    roamState.queue = pool;
+    roamState.idx = 0;
+  }
+  function persistReview(node, patch) {
+    var sc = patch.score != null ? patch.score : (Number(node.dataset.score) || 0);
+    var tags = patch.tags != null ? patch.tags : (node.dataset.tags ? node.dataset.tags.split(",").filter(Boolean) : []);
+    var now = Date.now();
+    node.dataset.score = String(sc);
+    node.dataset.tags = tags.join(",");
+    if (patch.reviewed !== false) node.dataset.reviewedAt = String(now);
+    syncBadgeOnNode(node);
+    saveLocalRoam(node.dataset.file, { score: sc, tags: tags, reviewedAt: Number(node.dataset.reviewedAt) || now });
+    if (isHttp && node.dataset.file) {
+      var ratingPayload = sc > 0 || tags.length ? { score: sc, tags: tags } : null;
+      call("reviewNote", node.dataset.file, { reviewed: patch.reviewed !== false, rating: ratingPayload }).catch(function () {});
+    }
+  }
+  function renderRoam() {
+    if (!roamDialog) return;
+    var total = roamState.queue.length;
+    var hasFilter = q.value.trim() !== "" || chips.some(function (c) { return c.getAttribute("aria-pressed") === "true"; });
+    var orderBar =
+      '<div class="roam-controls"><div class="roam-pills">' +
+      [["pending", I18N.orderPending], ["random", I18N.orderRandom], ["recent", I18N.orderRecent]].map(function (pair) {
+        return '<button class="roam-pill' + (roamState.order === pair[0] ? " is-on" : "") + '" type="button" data-roam-order="' + pair[0] + '">' + escHtml(pair[1]) + '</button>';
+      }).join("") +
+      (hasFilter
+        ? '<button class="roam-pill' + (roamState.scope === "filtered" ? " is-on" : "") + '" type="button" data-roam-scope="' + (roamState.scope === "filtered" ? "all" : "filtered") + '">' +
+          escHtml(roamState.scope === "filtered" ? I18N.scopeFiltered : I18N.scopeAll) + '</button>'
+        : "") +
+      '</div><span class="roam-prog">' +
+      (total
+        ? String(roamState.pruned ? (I18N.progTpl || "") : (I18N.progBaseTpl || ""))
+            .replace("{c}", String(Math.min(roamState.idx + 1, total)))
+            .replace("{t}", String(total))
+            .replace("{r}", String(roamState.reviewed))
+            .replace("__PRUNE__", String(roamState.pruned))
+        : "0 / 0") +
+      '</span></div>';
+
+    var headHtml =
+      '<header class="roam-top"><div><h2>✦ ' + escHtml(I18N.title) + '</h2><p>' + escHtml(I18N.sub) + '</p></div>' +
+      '<button class="roam-close" type="button" data-roam-act="close">' + escHtml(I18N.close) + ' <kbd>Esc</kbd></button></header>' +
+      orderBar;
+
+    if (!total || roamState.idx >= total) {
+      var doneBody = String(roamState.pruned ? (I18N.doneTpl || "") : (I18N.doneBaseTpl || ""))
+        .replace("{r}", String(roamState.reviewed))
+        .replace("__PRUNE__", String(roamState.pruned));
+      roamDialog.innerHTML =
+        headHtml +
+        '<div class="roam-done"><h3>' + escHtml(I18N.doneTitle) + '</h3><p>' + escHtml(doneBody) + '</p>' +
+        '<button class="roam-act is-primary" type="button" data-roam-act="again">' + escHtml(I18N.again) + '</button> ' +
+        '<button class="roam-act" type="button" data-roam-act="close">' + escHtml(I18N.exit) + '</button></div>';
+      return;
+    }
+
+    var cur = roamState.queue[roamState.idx];
+    var pct = Math.round(((roamState.idx + 1) / total) * 100);
+    var titleEl = cur.querySelector(".t");
+    var rawTitle = titleEl ? titleEl.childNodes[0].textContent : "";
+    var payoffEl = cur.querySelector(".p");
+    var payoff = payoffEl ? payoffEl.textContent : "";
+    var mdEl = cur.querySelector(".md");
+    var mdHtml = mdEl ? mdEl.innerHTML : "";
+    var sc = Number(cur.dataset.score) || 0;
+    var tags = cur.dataset.tags ? cur.dataset.tags.split(",").filter(Boolean) : [];
+    var revAt = Number(cur.dataset.reviewedAt) || 0;
+    var posTags = I18N.posTags || {};
+
+    var gemsHtml = [1, 2, 3, 4, 5].map(function (n) {
+      return '<button class="roam-gem' + (sc >= n ? " is-lit" : "") + '" type="button" data-roam-score="' + n + '">◆</button>';
+    }).join("");
+    var tagBtns = ["spot_on", "novel", "actionable"].map(function (k) {
+      if (!posTags[k]) return "";
+      return '<button class="roam-tag' + (tags.indexOf(k) !== -1 ? " is-on" : "") + '" type="button" data-roam-tag="' + k + '">' + escHtml(posTags[k]) + '</button>';
+    }).join("");
+
+    roamDialog.innerHTML =
+      headHtml +
+      '<div class="roam-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<article class="roam-card" data-kind="' + escHtml(cur.dataset.kind) + '">' +
+        '<div class="roam-meta">' +
+          '<span class="roam-kind"><i class="dot"></i>' + escHtml(cur.dataset.kindLabel || cur.dataset.kind) + '</span>' +
+          (cur.dataset.dayLabel ? '<span>' + escHtml(cur.dataset.dayLabel) + '</span>' : '') +
+          (cur.dataset.from ? '<span>' + escHtml(cur.dataset.from) + '</span>' : '') +
+          (revAt || sc ? '<span class="roam-mark">' + escHtml(sc ? ("★" + sc) : I18N.reviewedTag) + '</span>' : '') +
+        '</div>' +
+        '<h3 class="roam-title">' + escHtml(rawTitle) + '</h3>' +
+        (payoff ? '<p class="roam-payoff"><b>' + escHtml(I18N.usefulWhen || "") + '</b>' + escHtml(payoff) + '</p>' : '') +
+        '<div class="md">' + mdHtml + '</div>' +
+        '<div class="roam-rate"><span>' + escHtml(I18N.rateLabel || "") + '</span><span>' + gemsHtml + '</span>' + tagBtns + '</div>' +
+      '</article>' +
+      '<footer class="roam-foot">' +
+        '<button class="roam-act is-primary" type="button" data-roam-act="approve">✓ ' + escHtml(I18N.approveNext) + ' <kbd>↵</kbd></button>' +
+        '<button class="roam-act" type="button" data-roam-act="prev"' + (roamState.idx === 0 ? " disabled" : "") + '>← ' + escHtml(I18N.prev) + '</button>' +
+        '<button class="roam-act" type="button" data-roam-act="next">' + escHtml(I18N.skipNext) + ' →</button>' +
+        (isHttp ? '<button class="roam-act is-danger" type="button" data-roam-act="prune">' + escHtml(I18N.prune) + ' <kbd>⌫</kbd></button>' : '') +
+      '</footer>';
+  }
+  function openRoam() {
+    if (!roamDialog) return;
+    var hasFilter = q.value.trim() !== "" || chips.some(function (c) { return c.getAttribute("aria-pressed") === "true"; });
+    roamState.scope = hasFilter && eligibleNotes("filtered").length ? "filtered" : "all";
+    roamState.reviewed = 0;
+    roamState.pruned = 0;
+    buildRoamQueue();
+    renderRoam();
+    roamDialog.showModal();
+  }
+  if (roamBtn) roamBtn.addEventListener("click", openRoam);
+  if (roamDialog) {
+    roamDialog.addEventListener("click", function (e) {
+      if (e.target === roamDialog) {
+        var r = roamDialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) roamDialog.close();
+        return;
+      }
+      var ord = e.target.closest("[data-roam-order]");
+      if (ord) { roamState.order = ord.dataset.roamOrder; buildRoamQueue(); renderRoam(); return; }
+      var scp = e.target.closest("[data-roam-scope]");
+      if (scp) { roamState.scope = scp.dataset.roamScope; buildRoamQueue(); renderRoam(); return; }
+      var cur = roamState.queue[roamState.idx];
+      var scBtn = e.target.closest("[data-roam-score]");
+      if (scBtn && cur) {
+        var nextSc = Number(scBtn.dataset.roamScore);
+        if (Number(cur.dataset.score) === nextSc) nextSc = 0;
+        persistReview(cur, { score: nextSc, reviewed: true });
+        renderRoam();
+        return;
+      }
+      var tagBtn = e.target.closest("[data-roam-tag]");
+      if (tagBtn && cur) {
+        var tKey = tagBtn.dataset.roamTag;
+        var curTags = cur.dataset.tags ? cur.dataset.tags.split(",").filter(Boolean) : [];
+        var idx = curTags.indexOf(tKey);
+        if (idx >= 0) curTags.splice(idx, 1); else curTags.push(tKey);
+        var autoSc = Number(cur.dataset.score) || (curTags.length ? 5 : 0);
+        persistReview(cur, { score: autoSc, tags: curTags, reviewed: true });
+        renderRoam();
+        return;
+      }
+      var act = e.target.closest("[data-roam-act]");
+      if (!act) return;
+      var verb = act.dataset.roamAct;
+      if (verb === "close") { roamDialog.close(); return; }
+      if (verb === "again") { roamState.order = "random"; roamState.reviewed = 0; roamState.pruned = 0; buildRoamQueue(); renderRoam(); return; }
+      if (verb === "prev" && roamState.idx > 0) { roamState.idx--; renderRoam(); return; }
+      if (verb === "next") { roamState.idx++; renderRoam(); return; }
+      if (verb === "approve" && cur) {
+        persistReview(cur, { reviewed: true });
+        roamState.reviewed++;
+        roamState.idx++;
+        renderRoam();
+        return;
+      }
+      if (verb === "prune" && cur && isHttp) {
+        act.disabled = true;
+        call("removeFromLibrary", cur.dataset.file).then(function (undo) {
+          cur.classList.add("is-removed-perm");
+          cur.hidden = true;
+          settleGroups();
+          roamState.pruned++;
+          roamState.queue.splice(roamState.idx, 1);
+          if (roamBtn) {
+            var b = roamBtn.querySelector("b");
+            if (b) b.textContent = String(Math.max(0, (Number(b.textContent) || 1) - 1));
+          }
+          last = { undo: undo, item: cur, button: cur.querySelector(".rm") || act };
+          say(document.body.dataset.removed, true);
+          renderRoam();
+        }).catch(function (err) { act.disabled = false; say(err.message, false); });
+      }
+    });
+    roamDialog.addEventListener("keydown", function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var cur = roamState.queue[roamState.idx];
+      if (e.key === "ArrowRight") { e.preventDefault(); if (roamState.idx < roamState.queue.length) { roamState.idx++; renderRoam(); } }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); if (roamState.idx > 0) { roamState.idx--; renderRoam(); } }
+      else if ((e.key === "Enter" || e.key === " ") && cur && (!document.activeElement || document.activeElement === roamDialog)) {
+        e.preventDefault();
+        persistReview(cur, { reviewed: true });
+        roamState.reviewed++;
+        roamState.idx++;
+        renderRoam();
+      } else if (e.key >= "1" && e.key <= "5" && cur) {
+        e.preventDefault();
+        persistReview(cur, { score: Number(e.key), reviewed: true });
+        renderRoam();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && cur && isHttp) {
+        e.preventDefault();
+        var pb = roamDialog.querySelector('[data-roam-act="prune"]');
+        if (pb && !pb.disabled) pb.click();
+      }
+    });
+  }
+
+  // Served by dotjar (not opened as a file): things can be revealed in Finder or taken out again.
+  if (!isHttp) return;
   var revealLabel = document.body.dataset.revealLabel;
   [].slice.call(document.querySelectorAll("a[data-reveal]")).forEach(function (a) {
     if (revealLabel) a.textContent = revealLabel;
@@ -983,23 +1455,8 @@ const LIBRARY_JS = `
       call("reveal", a.dataset.reveal).catch(function (err) { say(err.message, false); });
     });
   });
-  var snack = document.querySelector(".snack");
-  var last = null;
-  var timer = null;
-  function call(name, arg) {
-    return fetch("/api/" + name, { method: "POST", headers: { "content-type": "application/json", "x-dotjar": "1" }, body: JSON.stringify({ args: [arg] }) })
-      .then(function (r) { return r.json(); })
-      .then(function (d) { if (!d.ok) throw new Error(d.error || "failed"); return d.value; });
-  }
   function settle() {
     settleGroups();
-  }
-  function say(text, undo) {
-    snack.querySelector("span").textContent = text;
-    snack.querySelector("button").hidden = !undo;
-    snack.hidden = false;
-    clearTimeout(timer);
-    timer = setTimeout(function () { snack.hidden = true; last = null; }, 8000);
   }
   [].slice.call(document.querySelectorAll(".rm")).forEach(function (b) {
     b.hidden = false;
@@ -1032,8 +1489,9 @@ const LIBRARY_JS = `
     var back = last;
     last = null;
     call(back.isTerm ? "restoreLexiconTerm" : "restoreToLibrary", back.undo).then(function () {
+      back.item.classList.remove("is-removed-perm");
       back.item.hidden = false;
-      back.button.disabled = false;
+      if (back.button) back.button.disabled = false;
       settle();
       snack.hidden = true;
     }).catch(function (err) { say(err.message, false); });

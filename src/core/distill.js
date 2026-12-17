@@ -38,8 +38,9 @@ const TIMEOUT_MS = 300000;
 
 const SYSTEM_NUDGE =
   "For this conversation only: you are a pure analysis step with no tools. " +
-  "The user message contains all the material. Reply with only the requested JSON object, " +
-  "no markdown fences and no preamble.";
+  "The user message contains all the material. Write clear, natural, plain-spoken sentences " +
+  "(never cryptic shorthand, bureaucratic jargon, or subjectless telegraph fragments). " +
+  "Reply with only the requested JSON object, no markdown fences and no preamble.";
 
 function bullet(list, empty) {
   return list.length ? list.map((x) => `- ${x}`).join("\n") : empty;
@@ -105,11 +106,13 @@ ${bullet(pending, "（暂无）")}
 他看过并略过的，不要再提：
 ${bullet(skipped, "（暂无）")}
 ${tasteBlock ? `\n${tasteBlock}\n` : ""}
-## 怎么写
+## 怎么写（简洁清晰、说人话）
 
-像他自己随手记笔记那样写：短句，说具体的事，用材料里他自己的说法。${inLanguage}
+像他自己随手记笔记那样写，写给三个月后的自己看：**直白、干净、主谓宾清楚的大白话短句**。${inLanguage}
 
-不要这些写法：「不是……而是……」这类对仗，排比，「核心」「关键」「本质」「赋能」「闭环」「抓手」这类词，结尾的总结或升华，破折号串起来的长句。能用一个数字、一个文件名说清的，就别用形容词。标题和每一句都要像人说的话。中文句子用全角标点（，。：；「」），不要用半角的逗号、冒号和引号。
+**警惕「不说人话」的两种坏毛病**：
+1. **严禁电报体缩略黑话**：简洁是删掉废话修饰，**绝不是砍掉主语和因果压成密码电报**！三个月后他早已忘了当天的临时简称，严禁生造或照搬「同窗达标再回填」「原门禁仍是 20／21」「传已知项」「口径收敛」这类只有当天上下文才懂的缩略黑话；必须直接写成大白话（例如写「先把报错日志留好，再重跑压测确认达标」「21 项压测指标里还有 1 项没过」）。
+2. **严禁官样套话与生僻掉书袋**：不要对仗排比，不要「核心」「关键」「本质」「赋能」「闭环」「抓手」这类空词，不要破折号串长句，也不要硬拽生僻心理学或学术冷词（如把「指标能不能测出真卡顿」拽成「构念效度」）。每一句都要让没看当天日志的同事一眼读懂「谁 → 做了什么 → 结果怎样」。中文句子用全角标点（，。：；「」），不要用半角逗号、冒号和引号。
 
 - title：这个想法本身，一句直给的判断或做法：遇到什么、该怎么想或怎么做。「替代输入只能验证它实际经过的链路」是想法，「全链路验收」是话题名。控制在 26 个字以内，让人一眼扫到结论。
 - payoff：下次在什么情境该想起它，直接写触发情境，例如「再听到"这台机器公网能连"时」。不超过 26 个字，不要与正文第一句重复。
@@ -163,7 +166,7 @@ ${tasteBlock ? `\n${tasteBlock}\n` : ""}
 - 不要收：API、JSON、缓存、异步、单元测试、环境变量这类常规通用词，以及上方「各领域词汇水位」里已列出的词。今天没有新概念就返回空数组 []。
 - 每条包含：
   - domain：所属学科或工程子领域（4 到 12 个字，如「分布式一致性」「异构计算与访存」「浏览器渲染管线」，不要写「后端」「开发」这种宽泛大词）。
-  - term：核心术语名（不超过 24 个字）。
+  - term：核心术语名（不超过 24 个字；**只挑一线工程界真正在用、拿去搜文档或问 AI 能立刻命中成熟解法的标准术语**，不要挑生僻晦涩的跨学科冷词）。
   - en：对应的标准英文名（英文界面下可填缩写或留空）。
   - contrast：1 到 2 个容易混淆或成对辨析的邻近概念（如「请求次数命中率 vs 耗时加权命中率」，不超过 40 个字）。
   - bridge：今天这一幕是怎么撞上它的——他当时问了什么或遇到什么现象，这个概念精准卡住了哪一层边界（不超过 85 个字）。
@@ -872,7 +875,7 @@ function fail(message, code) {
   return err;
 }
 
-async function runModel({ config, cwd, dayKey, prompt, signal, run, onText }) {
+async function runModel({ config, cwd, dayKey, prompt, signal, run, onText, onUsage: onUsageProgress }) {
   require("./instance").assertModel();
   const engine = resolveEngine(config);
   let api = null, agyPath = null, codexPath = null, claudePath = null;
@@ -909,7 +912,10 @@ async function runModel({ config, cwd, dayKey, prompt, signal, run, onText }) {
           ? config.codexModel
           : config.model;
   const record = runs.start(dayKey, engine, configuredModel);
-  const onUsage = (measured) => runs.update(record, { usage: measured, usageComplete: false });
+  const onUsage = (measured) => {
+    runs.update(record, { usage: measured, usageComplete: false });
+    onUsageProgress?.(measured);
+  };
   let res;
   try {
     if (signal?.aborted) throw new Error("已取消");
@@ -932,7 +938,7 @@ async function runModel({ config, cwd, dayKey, prompt, signal, run, onText }) {
   }
 }
 
-async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, tasteBlock = "", compactTaste = false, language, signal, run, onProgress }) {
+async function distill({ config, cwd, dayKey, digest, settled, kept, pending, skipped, tasteBlock = "", compactTaste = false, language, signal, run, onProgress, onUsage }) {
   const prompt = buildPrompt({ dayKey, digest, settled, kept, pending, skipped, tasteBlock, compactTaste, language });
   let previous = "";
   const onText = onProgress ? (text) => {
@@ -940,7 +946,7 @@ async function distill({ config, cwd, dayKey, digest, settled, kept, pending, sk
     const key = JSON.stringify(items);
     if (key !== previous) { previous = key; onProgress(items); }
   } : undefined;
-  const { res, record } = await runModel({ config, cwd, dayKey, prompt, signal, run, onText });
+  const { res, record } = await runModel({ config, cwd, dayKey, prompt, signal, run, onText, onUsage });
   try {
     const parsed = extractJson(res.text);
     const items = normalizeItems(parsed);

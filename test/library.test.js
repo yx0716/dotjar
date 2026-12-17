@@ -255,4 +255,27 @@ test("library splits curated takeaways and agent session writes into two columns
   const enHtml = library.renderPage(enModel, new Date(2026, 5, 11, 19, 0));
   assert.ok(enHtml.includes("Curated takeaways") && enHtml.includes("Agent session writes"));
   assert.ok(enHtml.includes("Global rule") && enHtml.includes("Auto-memory") && enHtml.includes("Explicit ask"));
+  assert.ok(zhHtml.includes('id="start-roam"') && zhHtml.includes("开始漫游") && enHtml.includes("Start Roaming"));
+});
+
+test("library roam reviewNote persists rating and reviewedAt into ledger and RSI taste, and supports light theme", () => {
+  const fresh = freshHome();
+  assert.ok(fresh);
+  const { createSession } = require("../src/core/session");
+  const taste = require("../src/core/taste");
+  const cfg = config.save({ theme: "light" });
+  const card = item("strategy", "压测验收前先留好现场日志", "**怎么做**\n\n1. **先备份日志**：重建容器前留存现场。");
+  ledger.saveDay(ledger.applyDistilled(ledger.loadDay("2026-06-12"), [card]));
+  const kept = ledger.keep("2026-06-12", card.id, config.depositDir(cfg)).item;
+
+  const session = createSession({ language: "zh" });
+  const reviewed = session.reviewNote(kept.file, { reviewed: true, rating: { score: 5, tags: ["spot_on", "actionable"] } });
+  assert.equal(reviewed.rating.score, 5);
+  assert.ok(reviewed.reviewedAt > 0);
+  assert.ok(taste.load().events.some((e) => e.kind === "rate" && e.score === 5));
+
+  const html = fs.readFileSync(session.library(), "utf8");
+  assert.ok(html.includes('data-theme="light"'));
+  assert.ok(html.includes('data-score="5"'));
+  assert.ok(html.includes("★5"));
 });

@@ -127,6 +127,7 @@ test("the prompt asks for plain writing, and for English when the interface is E
   const zh = d.buildPrompt({ dayKey: "x", digest: "y" });
   const en = d.buildPrompt({ dayKey: "x", digest: "y", language: "en" });
   assert.ok(zh.includes("像他自己随手记笔记那样写"));
+  assert.ok(zh.includes("严禁电报体缩略黑话"));
   assert.ok(zh.includes("所有字段都用他在材料里主要使用的语言写。"));
   assert.ok(en.includes("所有字段都用英文写") && en.includes("What happened / Next time, say / Why it works / Make it stick"));
   assert.ok(en.includes("What was missed / Why it's easy to miss / Ask this next time"));

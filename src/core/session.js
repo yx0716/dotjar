@@ -122,25 +122,43 @@ function createSession(options = {}) {
       done: 0,
       total: list ? list.length : 1,
       day: list ? list[0] : lastScan ? lastScan.window.key : picked || null,
+      usage: null,
       preview: [],
       revision: 0,
     };
     const job = progress;
     lastJob = job;
     const onProgress = (items) => { job.preview = items; job.revision++; };
+    const onUsage = (measured) => { job.usage = measured; job.revision++; };
     if (!list) {
-      distilling = runDay(cfg, { language, day: lastScan ? lastScan.window.key : picked, signal: controller.signal, onProgress })
-        .then(async (res) => ({ view: await today(), found: res.found, again: res.again, costUsd: res.costUsd, days: 1, failed: [] }));
+      distilling = runDay(cfg, { language, day: lastScan ? lastScan.window.key : picked, signal: controller.signal, onProgress, onUsage })
+        .then(async (res) => ({
+          view: await today(),
+          found: res.found,
+          again: res.again,
+          costUsd: res.costUsd,
+          durationMs: res.durationMs ?? Math.max(0, Date.now() - job.startedAt),
+          usage: res.usage || job.usage || null,
+          days: 1,
+          failed: [],
+        }));
     } else {
       distilling = (async () => {
         let found = 0;
+        let totalTokens = 0;
+        let hasTokens = false;
         const failed = [];
         for (const day of list) {
           if (controller.signal.aborted) throw new Error("已取消");
           progress.day = day;
           progress.preview = []; progress.revision++;
           try {
-            found += (await runDay(cfg, { language, day, signal: controller.signal, onProgress })).found;
+            const res = await runDay(cfg, { language, day, signal: controller.signal, onProgress, onUsage });
+            found += res.found;
+            if (typeof res.usage?.total === "number") {
+              totalTokens += res.usage.total;
+              hasTokens = true;
+            }
           } catch (err) {
             if (controller.signal.aborted || err.message === "已取消") throw err;
             failed.push({ day, error: err.message, code: err.code });
@@ -148,7 +166,14 @@ function createSession(options = {}) {
           progress.done++;
           progress.preview = []; progress.revision++;
         }
-        return { view: await today(), found, days: list.length, failed };
+        return {
+          view: await today(),
+          found,
+          days: list.length,
+          durationMs: Math.max(0, Date.now() - job.startedAt),
+          usage: hasTokens ? { total: totalTokens } : null,
+          failed,
+        };
       })();
     }
     distilling = distilling.then((result) => {
@@ -185,6 +210,7 @@ function createSession(options = {}) {
       total: 1,
       stage: "analyzing",
       chars: 0,
+      usage: null,
       preview: [],
       revision: 0,
     };
@@ -197,7 +223,8 @@ function createSession(options = {}) {
         job.revision++;
       }
     };
-    distilling = runProject(cfg, projectId, { language, days, signal: controller.signal, onProgress })
+    const onUsage = (measured) => { job.usage = measured; job.revision++; };
+    distilling = runProject(cfg, projectId, { language, days, signal: controller.signal, onProgress, onUsage })
       .then((result) => {
         job.status = "succeeded";
         job.done = 1;
@@ -306,7 +333,17 @@ function createSession(options = {}) {
     rateItem(id, rating) {
       const res = ledger.rate(ledger.dayOf(id, dayKey()), id, rating);
       taste.recordRating(res.item, rating);
+      libraryDirty = true;
       return afterEdit(false);
+    },
+
+    reviewNote(file, patch = {}) {
+      if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("没有这个条目");
+      const res = ledger.reviewKept(file, patch);
+      if (res && "rating" in patch) taste.recordRating(res.item, patch.rating);
+      libraryDirty = true;
+      rebuildLibrary(true);
+      return res ? { id: res.item.id, day: res.day, rating: res.item.rating || null, reviewedAt: res.item.reviewedAt || null } : { reviewedAt: Date.now() };
     },
 
     async reopen(id) {
@@ -499,6 +536,7 @@ function createSession(options = {}) {
         language: cfg.language || "auto",
         wording: words.names.includes(cfg.wording) ? cfg.wording : words.DEFAULT,
         wordings: words.names,
+        theme: cfg.theme || "dark",
         fontFamily: cfg.fontFamily || "sans",
         fontScale: cfg.fontScale || 100,
         engines: engines(cfg),
@@ -551,6 +589,9 @@ function createSession(options = {}) {
       if (typeof patch.wording === "string" && words.names.includes(patch.wording)) {
         next.wording = patch.wording;
       }
+      if (typeof patch.theme === "string" && ["auto", "dark", "light"].includes(patch.theme)) {
+        next.theme = patch.theme;
+      }
       if (typeof patch.fontFamily === "string" && ["sans", "kai", "serif", "mono"].includes(patch.fontFamily)) {
         next.fontFamily = patch.fontFamily;
       }
@@ -567,6 +608,7 @@ function createSession(options = {}) {
           ...this.engine(),
           wording: cfg.wording,
           language: cfg.language,
+          theme: cfg.theme,
           fontFamily: cfg.fontFamily,
           fontScale: cfg.fontScale,
         },
@@ -585,6 +627,7 @@ function createSession(options = {}) {
     "saveProjectRetro",
     "keep",
     "rateItem",
+    "reviewNote",
     "skip",
     "reopen",
     "capture",

@@ -344,6 +344,7 @@ async function distillToday(cfg = config.load(), options = {}) {
     language: options.language,
     signal: options.signal,
     run: options.run,
+    onUsage: options.onUsage,
     onProgress: options.onProgress ? (items) => options.onProgress(items.filter((item) => !pendingIds.has(item.id) && !before.items.some((old) => old.id === item.id))) : undefined,
   });
   try {
@@ -368,8 +369,21 @@ async function distillToday(cfg = config.load(), options = {}) {
     );
     const added = day.items.filter((i) => !known.has(i.id)).length;
     require("./runs").update(res.runRecord, { found: added });
+    const finalDurationMs =
+      typeof res.durationMs === "number" && res.durationMs >= 0
+        ? res.durationMs
+        : res.runRecord?.endedAt && res.runRecord?.startedAt
+          ? Math.max(0, res.runRecord.endedAt - res.runRecord.startedAt)
+          : Math.max(0, Date.now() - startedAt);
     // `again`: this day had been gone through before, so what was found is on top of that.
-    return { view: view(cfg, { ...scanned, day }), costUsd: res.costUsd, durationMs: res.durationMs, found: added, again: passes > 0 };
+    return {
+      view: view(cfg, { ...scanned, day }),
+      costUsd: res.costUsd,
+      durationMs: finalDurationMs,
+      usage: res.runRecord?.usage || null,
+      found: added,
+      again: passes > 0,
+    };
   } catch (error) {
     require("./runs").update(res.runRecord, { status: "failed", found: null, endedAt: Date.now() });
     throw error;

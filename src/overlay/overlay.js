@@ -26,6 +26,7 @@
     enginePop: $("engine-pop"),
     fontBtn: $("font-btn"),
     fontPop: $("font-pop"),
+    themeBtn: $("toggle-theme"),
     lang: $("toggle-lang"),
     taste: $("open-taste"),
     settings: $("open-settings"),
@@ -45,6 +46,7 @@
   const MOON = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.4A7 7 0 0 1 7.6 4 7 7 0 1 0 16 12.4z"/></svg>`;
   const SPARK = `<svg class="ico is-spark" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2l1.6 5.1 5.2 1.7-5.2 1.7L10 15.8l-1.6-5.1-5.2-1.7 5.2-1.7z"/><circle cx="15.8" cy="4.4" r="1" class="in s2"/></svg>`;
   const GLOBE = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M2.9 10h14.2M10 2.8c2.1 2 3.2 4.4 3.2 7.2S12.1 15.2 10 17.2c-2.1-2-3.2-4.4-3.2-7.2S7.9 4.8 10 2.8z"/></svg>`;
+  const SUN = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v2.1M10 15.7v2.1M2.2 10h2.1M15.7 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M15.5 4.5L14 6M6 14l-1.5 1.5"/></svg>`;
   const TYPE_AA = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.6 15.5L6.8 4.8h1.1l4.2 10.7M4.1 11.8h6.4M14.2 8.8c1.6-.6 3.5 0 3.5 1.8v4.9M17.7 11.7c-2.3 0-4.2.5-4.2 2.1 0 1.2 1.1 1.8 2.4 1.7 1-.1 1.8-.8 1.8-1.8"/></svg>`;
   const TUNER = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 14h14"/><circle cx="7.5" cy="6" r="2.2" fill="var(--sky-mid)"/><circle cx="12.5" cy="14" r="2.2" fill="var(--sky-mid)"/></svg>`;
   const GEAR = `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.7"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/><circle cx="10" cy="10" r="5.6"/></svg>`;
@@ -67,6 +69,7 @@
       neonModel: "gemini-4-neon-high",
       engineModel: "gemini-4-neon-high",
       engines: [],
+      theme: params.get("theme") || "dark",
       fontFamily: params.get("font") || "sans",
       fontScale: Number(params.get("scale")) || 100,
       hotkey: "Alt+Shift+S",
@@ -206,6 +209,40 @@
         };
       }),
     ];
+  }
+
+  function resolveEffectiveTheme(pref) {
+    if (pref === "light" || pref === "dark") return pref;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+
+  function applyTheme(themePref) {
+    const pref = ["auto", "dark", "light"].includes(themePref) ? themePref : "dark";
+    state.meta.theme = pref;
+    const effective = resolveEffectiveTheme(pref);
+    document.documentElement.dataset.theme = effective;
+    const metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (metaScheme) metaScheme.setAttribute("content", effective);
+  }
+
+  async function toggleTheme() {
+    const current = resolveEffectiveTheme(state.meta.theme);
+    const next = current === "light" ? "dark" : "light";
+    applyTheme(next);
+    paintSky();
+    lastDrawn = "";
+    renderBar();
+    if (state.tab === "today" && state.view) renderOverview(state.view);
+    try {
+      if (window.localStorage) window.localStorage.setItem("dotjar.theme", next);
+    } catch {}
+    if (api.saveSettings) {
+      try {
+        await api.saveSettings({ theme: next });
+      } catch (err) {
+        toast(errorText(err));
+      }
+    }
   }
 
   function applyTypography(fontFamily, fontScale) {
@@ -407,6 +444,12 @@
     state.bumpJar = false;
     renderRestButton();
     renderFontPop();
+    if (el.themeBtn) {
+      const isLight = resolveEffectiveTheme(state.meta.theme) === "light";
+      el.themeBtn.innerHTML = `${isLight ? MOON : SUN}<span class="lbl">${esc(isLight ? T.themeBtnDark : T.themeBtnLight)}</span>`;
+      el.themeBtn.title = T.themeHint;
+      el.themeBtn.setAttribute("aria-label", T.themeHint);
+    }
     if (el.lang) {
       el.lang.innerHTML = `${GLOBE}<span>${esc(T.langToggle)}</span>`;
       el.lang.title = T.langHint;
@@ -961,7 +1004,8 @@
     if (state.phase === "distilling") {
       const secs = Math.max(0, Math.round((Date.now() - state.distillStart) / 1000));
       const count = candidates().filter((item) => item.preview).length;
-      const status = state.batch ? T.batchStatus(state.batch.done, state.batch.total, T.date(state.batch.day)) : T.distillingStatus(secs);
+      const liveTok = typeof state.job?.usage?.total === "number" ? state.job.usage.total : 0;
+      const status = state.batch ? T.batchStatus(state.batch.done, state.batch.total, T.date(state.batch.day)) : T.distillingStatus(secs, liveTok);
       const timerNode = el.status.querySelector("[data-distill-timer]");
       const stamp = `${count}|${Boolean(api.cancelJob)}`;
       if (timerNode && el.status.dataset.distillStamp === stamp) {
@@ -1067,10 +1111,16 @@
     </nav>` : "";
     const fresh = candidates().filter((item) => item.preview);
     const arrivingCards = fresh.length ? `<div class="arriving-cards"><span>${esc(T.previewLabel)}</span>${fresh.map((item) => `<button class="link" type="button" data-act="preview" data-preview-id="${esc(item.id)}">◆ ${esc(item.title)}</button>`).join("")}</div>` : "";
+    const runSum = v.latestRun && window.DotjarUsage?.summary ? window.DotjarUsage.summary(v.latestRun, T.lang !== "en") : "";
+    const telemetryChip =
+      runSum && api.usage && window.DotjarUsage
+        ? `<div><button class="overview-telemetry" type="button" data-act="usage" aria-haspopup="dialog">⚡ ${esc(runSum)}</button></div>`
+        : "";
     el.stage.innerHTML = `
       <section class="overview">
         ${v.tasksAreRough ? `<p class="epigraph">${esc(T.epigraph)}</p>` : ""}
         <h2 class="overview-title">${esc(title)}</h2>
+        ${telemetryChip}
         ${errBanner}
         ${growth}
         ${lexiconBar}
@@ -1582,15 +1632,23 @@
     }
     try {
       const [meta, v, running] = await Promise.all([api.meta(), api.today(state.pick || "auto"), api.distilling()]);
+      let storedTheme = "";
       let storedFont = "";
       let storedScale = 0;
       try {
         if (window.localStorage) {
+          storedTheme = window.localStorage.getItem("dotjar.theme") || "";
           storedFont = window.localStorage.getItem("dotjar.font") || "";
           storedScale = Number(window.localStorage.getItem("dotjar.fontScale")) || 0;
         }
       } catch {}
       state.meta = meta;
+      const prevEffective = document.documentElement.dataset.theme;
+      applyTheme(params.get("theme") || meta.theme || storedTheme || "dark");
+      if (document.documentElement.dataset.theme !== prevEffective) {
+        paintSky();
+        lastDrawn = "";
+      }
       applyTypography(params.get("font") || meta.fontFamily || storedFont || "sans", Number(params.get("scale")) || meta.fontScale || storedScale || 100);
       // An explicit language wins; "auto" leaves it to the browser's own.
       const lang = params.get("lang") || window.DotjarWords.language(meta.language) || navigator.language;
@@ -1962,7 +2020,11 @@
               const result = next.result;
               setView(result.view.day === state.view.day ? result.view : await api.today(state.view.day));
               render();
-              toast(result.days > 1 ? T.batchDone(result.days, result.found) + (result.failed?.length ? T.batchFailed(result.failed.length) : "") : result.found ? T.distillDone(result.found) : T.distillNone);
+              const runSum = window.DotjarUsage?.summary
+                ? window.DotjarUsage.summary({ usage: result.usage || state.view?.latestRun?.usage, durationMs: result.durationMs ?? (state.view?.latestRun ? undefined : null) }, T.lang !== "en")
+                : "";
+              const suffix = T.runTelemetrySuffix ? T.runTelemetrySuffix(runSum) : "";
+              toast((result.days > 1 ? T.batchDone(result.days, result.found) + (result.failed?.length ? T.batchFailed(result.failed.length) : "") : result.found ? T.distillDone(result.found) : T.distillNone) + suffix);
             } else if (next.status === "cancelled") {
               state.preview = [];
               toast(T.cancelled);
@@ -2022,9 +2084,13 @@
       setView(res.view);
       state.phase = "ready";
       render();
-      if (many) toast(T.batchDone(res.days || many.length, res.found || 0) + (res.failed && res.failed.length ? T.batchFailed(res.failed.length) : ""));
-      else if (res.again) toast(T.distillMore(res.found));
-      else toast(res.found ? T.distillDone(res.found) : T.distillNone);
+      const runSum = window.DotjarUsage?.summary
+        ? window.DotjarUsage.summary({ usage: res.usage || res.view?.latestRun?.usage, durationMs: res.durationMs }, T.lang !== "en")
+        : "";
+      const suffix = T.runTelemetrySuffix ? T.runTelemetrySuffix(runSum) : "";
+      if (many) toast(T.batchDone(res.days || many.length, res.found || 0) + (res.failed && res.failed.length ? T.batchFailed(res.failed.length) : "") + suffix);
+      else if (res.again) toast(T.distillMore(res.found) + suffix);
+      else toast((res.found ? T.distillDone(res.found) : T.distillNone) + suffix);
     } catch (err) {
       state.phase = "ready";
       state.error = errorText(err);
@@ -2348,6 +2414,7 @@
 
   el.close.addEventListener("click", () => api.hide());
   el.library.addEventListener("click", openLibrary);
+  if (el.themeBtn) el.themeBtn.addEventListener("click", toggleTheme);
   if (el.lang) el.lang.addEventListener("click", toggleLanguage);
   if (el.taste) el.taste.addEventListener("click", openTaste);
   if (el.settings) el.settings.addEventListener("click", openSettings);
@@ -2700,6 +2767,12 @@
   // The river is painted in the sky's colours; when the system changes
   // between light and dark it is painted again.
   window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+    if (state.meta.theme === "auto") {
+      applyTheme("auto");
+      paintSky();
+      lastDrawn = "";
+      renderBar();
+    }
     if (state.tab === "today") renderStage();
   });
 
@@ -2721,6 +2794,10 @@
     }).catch(() => tellRestWindow("close"));
     return;
   }
+  try {
+    const bootTheme = params.get("theme") || (window.localStorage && window.localStorage.getItem("dotjar.theme")) || "dark";
+    applyTheme(bootTheme);
+  } catch {}
   paintSky();
   render();
   if (host && !inBrowser) refresh(); // the desktop app announces each showing itself
