@@ -21,7 +21,8 @@ const KINDS = ["craft", "strategy", "lesson", "trap", "note", "rule", "skill", "
 const CHART_DAYS = 60;
 const PART_LIMIT = 9000; // characters of a file shown on its card
 
-const { isLinkLine, cleanGist } = require("./durable");
+const { isLinkLine, cleanGist, inferSettledMeta } = require("./durable");
+const { AGENT_NAME } = require("./agents");
 
 function libraryPath() {
   return path.join(config.dataDir(), "library.html");
@@ -171,9 +172,11 @@ function partOf(pointer) {
   try {
     text = fs.readFileSync(pointer.file, "utf8");
   } catch {
-    return { title: pointer.title, html: "", gone: true };
+    return { title: pointer.title, html: "", gone: true, fmSource: "" };
   }
-  const lines = parseFrontmatter(text).body.replace(/\r\n/g, "\n").split("\n");
+  const parsed = parseFrontmatter(text);
+  const fmSource = String((parsed.meta && parsed.meta.source) || "");
+  const lines = parsed.body.replace(/\r\n/g, "\n").split("\n");
   const spans = [];
   let heading = "";
   let linksOnly = true;
@@ -213,11 +216,12 @@ function partOf(pointer) {
   const shown = cut(body, PART_LIMIT);
   // The file's own heading, so a quote or a word the stored title lost is back;
   // without its numbering and date stamp.
-  return { title: heading ? cleanGist(heading, 200) : pointer.title, html: markdown.render(shown.text), cut: shown.cut, gone: false };
+  return { title: heading ? cleanGist(heading, 200) : pointer.title, html: markdown.render(shown.text), cut: shown.cut, gone: false, fmSource };
 }
 
 // Everything the page shows, grouped by day, newest first.
 function collect(cfg, language) {
+  const resolvedLang = language || config.resolveLanguage(cfg);
   const notes = readNotes(config.depositDir(cfg));
   const byDay = new Map();
   const dayOf = (key) => {
@@ -228,6 +232,7 @@ function collect(cfg, language) {
 
   const noteFiles = new Set(notes.map((n) => n.file));
   const hidden = ledger.hiddenPaths();
+  const agentTallies = new Map();
   for (const bed of ledger.listDays()) {
     for (const s of bed.settled) {
       if (!s.path || noteFiles.has(s.path) || hidden.has(s.path)) continue;
@@ -241,11 +246,22 @@ function collect(cfg, language) {
         isNew: Boolean(s.isNew),
       };
       pointer.part = partOf(pointer);
-      if (pointer.part) dayOf(bed.day).pointers.push(pointer);
+      if (pointer.part) {
+        const meta = inferSettledMeta(s, pointer.part.fmSource);
+        pointer.agents = meta.agents;
+        pointer.agentNames = meta.agents.map((a) => AGENT_NAME[a] || a);
+        pointer.trigger = meta.trigger;
+        const keys = meta.agents.length ? meta.agents : ["unknown"];
+        for (const k of keys) agentTallies.set(k, (agentTallies.get(k) || 0) + 1);
+        dayOf(bed.day).pointers.push(pointer);
+      }
     }
   }
   const days = [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
   for (const d of days) d.notes.sort((a, b) => b.mtime - a.mtime);
+  const agentGroups = [...agentTallies.entries()]
+    .map(([id, count]) => ({ id, count, name: id === "unknown" ? "" : AGENT_NAME[id] || id }))
+    .sort((a, b) => (a.id === "unknown") - (b.id === "unknown") || b.count - a.count || a.id.localeCompare(b.id));
   const lexicon = taste.keptLexicon();
   const byDomain = new Map();
   for (const entry of lexicon) {
@@ -260,13 +276,14 @@ function collect(cfg, language) {
     days,
     notes: notes.length,
     pointers: days.reduce((n, d) => n + d.pointers.length, 0),
+    agentGroups,
     lexicon,
     lexiconDomains,
     depositDir: config.tildify(config.depositDir(cfg)),
     wording: cfg.wording,
     fontFamily: cfg.fontFamily || "sans",
     fontScale: cfg.fontScale || 100,
-    language: language || config.resolveLanguage(cfg),
+    language: resolvedLang,
   };
 }
 
@@ -322,13 +339,25 @@ function renderPointer(p, T, anchorId) {
   const part = p.part;
   const where = p.name && part.title !== p.name ? T.libPointer(p.name) : T.libPointerPlain;
   const l = part.gone ? null : links(p.file);
+  const agentKeys = Array.isArray(p.agents) && p.agents.length ? p.agents : ["unknown"];
+  const agentPills = agentKeys
+    .map((id) => {
+      const label = id === "unknown" ? T.agentUnknown : AGENT_NAME[id] || id;
+      return `<span class="ag-pill" data-ag="${esc(id)}">${esc(label)}</span>`;
+    })
+    .join("");
+  const kindLabel = (T.kinds && T.kinds[p.kind]) || p.kind;
+  const trigLabel = p.trigger && T.writeTriggers && T.writeTriggers[p.trigger] ? T.writeTriggers[p.trigger] : "";
+  const metaRow = `<span class="ptr-meta">${agentPills}<span class="kind-pill">${esc(kindLabel)}</span>${
+    trigLabel ? `<span class="trig-pill" data-trig="${esc(p.trigger)}">${esc(trigLabel)}</span>` : ""
+  }</span>`;
   return `
-      <article class="item note by-agent" id="${anchorId}" data-kind="${p.kind}" data-by="agent">
+      <article class="item note by-agent" id="${anchorId}" data-kind="${p.kind}" data-by="agent" data-agents="${esc(agentKeys.join(","))}">
         <details>
           <summary>
             <i class="dot"></i>
             <span class="t">${esc(part.title)}</span>
-            <span class="p">${esc(where + (p.more ? T.rowMore(p.more) : ""))}</span>
+            <span class="p">${metaRow}<span class="p-where">${esc(where + (p.more ? T.rowMore(p.more) : ""))}</span></span>
           </summary>
           <div class="md">${part.gone ? `<p>${esc(T.libGone)}</p>` : part.html}${part.cut ? `<p class="more">${esc(T.libCut)}</p>` : ""}</div>
           <p class="src">
@@ -397,7 +426,19 @@ function renderPage(model, now = new Date()) {
 
   const usedIds = new Set();
   for (const d of model.days) for (const n of d.notes) usedIds.add(markdown.anchorFor(n.file));
-  const days = model.days
+  const mineDays = model.days
+    .filter((d) => d.notes.length > 0)
+    .map((d) => {
+      const [date, weekday] = T.libDay(d.day);
+      return `
+        <section class="day">
+          <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
+          ${d.notes.map((n) => renderNote(n, T)).join("")}
+        </section>`;
+    })
+    .join("");
+  const agentDays = model.days
+    .filter((d) => d.pointers.length > 0)
     .map((d) => {
       const [date, weekday] = T.libDay(d.day);
       const ptrHtml = d.pointers
@@ -409,13 +450,49 @@ function renderPage(model, now = new Date()) {
         })
         .join("");
       return `
-    <section class="day">
-      <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
-      ${d.notes.map((n) => renderNote(n, T)).join("")}
-      ${ptrHtml}
-    </section>`;
+        <section class="day">
+          <h2>${esc(date)}<span>${esc(weekday)}</span></h2>
+          ${ptrHtml}
+        </section>`;
     })
     .join("");
+
+  const agentGroups = Array.isArray(model.agentGroups) ? model.agentGroups : [];
+  const agentChipsHtml =
+    model.pointers > 0
+      ? `<div class="agent-bar">
+          <button class="ag-chip" type="button" data-agent-filter="all" aria-pressed="true">${esc(T.agentAll)}<b>${model.pointers}</b></button>
+          ${agentGroups
+            .map((g) => {
+              const label = g.id === "unknown" ? T.agentUnknown : g.name || AGENT_NAME[g.id] || g.id;
+              return `<button class="ag-chip" type="button" data-agent-filter="${esc(g.id)}" data-ag="${esc(g.id)}" aria-pressed="false"><i class="ag-dot"></i>${esc(
+                label
+              )}<b>${g.count}</b></button>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+  const splitCols = `
+    <div class="lib-split">
+      <section class="lib-col is-mine">
+        <header class="col-head">
+          <h2 class="col-title"><i class="col-mark is-mine"></i>${esc(T.colMineTitle)}<b>${model.notes}</b></h2>
+          <p class="col-sub">${esc(T.colMineSub)}</p>
+        </header>
+        ${mineDays || `<p class="col-empty">${esc(T.colMineEmpty)}</p>`}
+        <p class="col-empty col-filter-empty" hidden>${esc(T.libNone)}</p>
+      </section>
+      <section class="lib-col is-agents">
+        <header class="col-head">
+          <h2 class="col-title"><i class="col-mark is-agent"></i>${esc(T.colAgentTitle)}<b>${model.pointers}</b></h2>
+          <p class="col-sub">${esc(T.colAgentSub)}</p>
+          ${agentChipsHtml}
+        </header>
+        ${agentDays || `<p class="col-empty">${esc(T.colAgentEmpty)}</p>`}
+        <p class="col-empty col-filter-empty" hidden>${esc(T.libNone)}</p>
+      </section>
+    </div>`;
 
   const empty = `
     <section class="blank">
@@ -470,7 +547,7 @@ function renderPage(model, now = new Date()) {
 </nav>
 <main>
   ${lexHtml}
-  ${model.days.length ? days : lexList.length ? "" : empty}
+  ${model.days.length ? splitCols : lexList.length ? "" : empty}
   <p class="none" hidden>${esc(T.libNone)}</p>
 </main>
 <footer>${esc(T.libFooter(model.depositDir, T.library))}</footer>
@@ -587,7 +664,43 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
   radial-gradient(1.1px 1.1px at 98% 38%, rgb(255 255 255 / 0.4), transparent 100%),
   var(--washes),
   linear-gradient(to bottom,var(--sky-top),var(--sky-mid) 56%,var(--sky-low))}
-body{isolation:isolate;margin:0 auto;max-width:900px;padding:72px 28px 96px;color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+body{isolation:isolate;margin:0 auto;max-width:1320px;padding:64px 28px 96px;color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+.lib-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px;align-items:start;margin-top:34px}
+.lib-col{min-width:0;padding:22px 22px 26px;border-radius:24px;background:rgb(8 14 32 / 0.48);border:1px solid var(--line)}
+.col-head{padding-bottom:14px;border-bottom:1px solid var(--line)}
+.col-title{display:flex;align-items:center;gap:10px;margin:0;font-size:calc(19px * var(--font-scale,1));font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+.col-title b{padding:2px 9px;border-radius:999px;background:var(--fill-strong);font:600 13px/1.4 var(--round);color:var(--soft)}
+.col-mark{flex:none;width:13px;height:13px}
+.col-mark.is-mine{background:var(--craft);clip-path:var(--star)}
+.col-mark.is-agent{width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 2.2px var(--strategy)}
+.col-sub{margin:6px 0 0;font-size:calc(13.5px * var(--font-scale,1));color:var(--faint)}
+.col-empty{margin:28px 0 10px;font-size:calc(15px * var(--font-scale,1));color:var(--faint)}
+.lib-col .day{margin-top:24px}
+.agent-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.ag-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--line);border-radius:999px;background:rgb(255 255 255 / 0.03);color:var(--soft);font:500 12.5px/1.4 var(--sans);cursor:pointer}
+.ag-chip b{font:600 11.5px/1 var(--round);color:var(--faint)}
+.ag-chip:hover{background:var(--fill-strong);color:var(--ink)}
+.ag-chip[aria-pressed=true]{background:var(--solid);border-color:transparent;color:var(--on-solid)}
+.ag-chip[aria-pressed=true] b{color:inherit;opacity:.68}
+.ag-dot{width:7px;height:7px;border-radius:50%;background:var(--ag-c,var(--lesson))}
+[data-ag="claude-code"]{--ag-c:#f59e0b}
+[data-ag="codex"]{--ag-c:#34d399}
+[data-ag="antigravity"]{--ag-c:#a78bfa}
+[data-ag="omp"]{--ag-c:#38bdf8}
+[data-ag="cursor"]{--ag-c:#60a5fa}
+[data-ag="gemini-cli"]{--ag-c:#818cf8}
+[data-ag="qwen-code"]{--ag-c:#f472b6}
+[data-ag="opencode"],[data-ag="openclaw"],[data-ag="codebuddy"]{--ag-c:#2dd4bf}
+[data-ag="unknown"]{--ag-c:#94a3b8}
+.ptr-meta{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;margin-right:8px;vertical-align:middle}
+.ag-pill{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--ag-c,var(--lesson)) 18%,transparent);border:1px solid color-mix(in srgb,var(--ag-c,var(--lesson)) 38%,transparent);font:600 calc(12px * var(--font-scale,1))/1.45 var(--sans);color:color-mix(in srgb,var(--ag-c,var(--lesson)) 76%,#fff)}
+.ag-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ag-c,var(--lesson))}
+.kind-pill{padding:1px 7px;border-radius:6px;background:color-mix(in srgb,var(--k,var(--lesson)) 15%,transparent);font:600 calc(11.5px * var(--font-scale,1))/1.45 var(--sans);color:var(--k,var(--soft))}
+.trig-pill{padding:1px 7px;border-radius:6px;background:rgb(255 255 255 / 0.055);font:500 calc(11.5px * var(--font-scale,1))/1.45 var(--sans);color:var(--faint)}
+.trig-pill[data-trig="global-rule"]{color:#93c5fd;background:rgb(59 130 246 / 0.13)}
+.trig-pill[data-trig="auto-memory"]{color:#fcd34d;background:rgb(245 158 11 / 0.13)}
+.p-where{vertical-align:middle}
+@media (max-width:980px){.lib-split{grid-template-columns:minmax(0,1fr)}}
 .type-ctrl{display:inline-flex;align-items:center;gap:4px;margin-left:auto;padding:4px 7px;border:1px solid var(--line);border-radius:999px;background:var(--glass);font-size:12.5px;color:var(--soft)}
 .type-ctrl select{padding:2px 6px;border:0;border-radius:999px;background:transparent;color:var(--ink);font:500 12.5px/1.4 var(--sans);cursor:pointer}
 .type-ctrl select option{background:#0b1430;color:var(--ink)}
@@ -715,18 +828,27 @@ const LIBRARY_JS = `
 (function () {
   var q = document.getElementById("q");
   var chips = [].slice.call(document.querySelectorAll(".chip"));
+  var agChips = [].slice.call(document.querySelectorAll("[data-agent-filter]"));
+  var selectedAgent = "all";
   var items = [].slice.call(document.querySelectorAll(".item"));
   var days = [].slice.call(document.querySelectorAll(".day"));
+  var cols = [].slice.call(document.querySelectorAll(".lib-col"));
   var lexSection = document.querySelector(".lex-section");
   var lexDomains = [].slice.call(document.querySelectorAll(".lex-domain"));
   var none = document.querySelector(".none");
   var texts = items.map(function (el) {
     var parts = [el.querySelector(".t"), el.querySelector(".p"), el.querySelector(".md")];
     var base = parts.map(function (n) { return n ? n.textContent : ""; }).join(" ");
-    return (base + " " + (el.dataset.domain || "")).toLowerCase();
+    return (base + " " + (el.dataset.domain || "") + " " + (el.dataset.agents || "")).toLowerCase();
   });
   function settleGroups() {
     days.forEach(function (d) { d.hidden = !d.querySelector(".item:not([hidden])"); });
+    cols.forEach(function (col) {
+      var hasTotal = Boolean(col.querySelector(".item"));
+      var hasShown = Boolean(col.querySelector(".item:not([hidden])"));
+      var emptyMsg = col.querySelector(".col-filter-empty");
+      if (emptyMsg) emptyMsg.hidden = !hasTotal || hasShown;
+    });
     lexDomains.forEach(function (g) { g.hidden = !g.querySelector(".item:not([hidden])"); });
     if (lexSection) lexSection.hidden = !lexSection.querySelector(".item:not([hidden])");
   }
@@ -740,11 +862,16 @@ const LIBRARY_JS = `
     items.forEach(function (el, i) {
       var isLex = el.dataset.itemType === "lexicon";
       var typeOk = !anyTypeFilter || (isLex ? lexWanted : kinds.indexOf(el.dataset.kind) !== -1);
+      var agentOk = el.dataset.by !== "agent" || selectedAgent === "all" || (el.dataset.agents || "").split(",").indexOf(selectedAgent) !== -1;
       var ok = words.every(function (w) { return texts[i].indexOf(w) !== -1; }) &&
-        typeOk && (!mine || el.dataset.by === "you");
+        typeOk && agentOk && (!mine || el.dataset.by === "you");
       el.hidden = !ok;
       if (ok) shown++;
     });
+    var agCol = document.querySelector(".lib-col.is-agents");
+    if (agCol) agCol.hidden = mine;
+    var splitEl = document.querySelector(".lib-split");
+    if (splitEl) splitEl.style.gridTemplateColumns = mine ? "minmax(0, 860px)" : "";
     settleGroups();
     if (none) none.hidden = shown > 0 || !items.length;
   }
@@ -755,6 +882,17 @@ const LIBRARY_JS = `
       apply();
     });
   });
+  agChips.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var target = b.dataset.agentFilter || "all";
+      selectedAgent = target === selectedAgent && target !== "all" ? "all" : target;
+      agChips.forEach(function (x) {
+        x.setAttribute("aria-pressed", x.dataset.agentFilter === selectedAgent ? "true" : "false");
+      });
+      apply();
+    });
+  });
+
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
   });

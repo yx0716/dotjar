@@ -79,21 +79,30 @@ function saysSomething(growth) {
 }
 
 function snapshotSettled(day, settled) {
+  const prevByPath = new Map((Array.isArray(day.settled) ? day.settled : []).filter((x) => x && x.path).map((x) => [x.path, x]));
   return {
     ...day,
-    settled: settled.map((s) => ({
-      kind: s.kind,
-      name: s.name,
-      title: (s.gists && s.gists[0]) || s.name,
-      gists: s.gists || [],
-      more: s.gists ? Math.max(0, s.gists.length - 1) : 0,
-      where: s.where,
-      path: s.path,
-      isNew: Boolean(s.isNew),
-      ts: s.ts,
-    })),
+    settled: settled.map((s) => {
+      const prev = s.path ? prevByPath.get(s.path) : null;
+      const agents = Array.isArray(s.agents) && s.agents.length ? s.agents : Array.isArray(prev?.agents) ? prev.agents : [];
+      const trigger = s.trigger || prev?.trigger || "";
+      return {
+        kind: s.kind,
+        name: s.name,
+        title: (s.gists && s.gists[0]) || s.name,
+        gists: s.gists || [],
+        more: s.gists ? Math.max(0, s.gists.length - 1) : 0,
+        where: s.where,
+        path: s.path,
+        agents,
+        trigger,
+        isNew: Boolean(s.isNew),
+        ts: s.ts,
+      };
+    }),
   };
 }
+
 
 function findItem(day, id) {
   const item = day.items.find((i) => i.id === id);

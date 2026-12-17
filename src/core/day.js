@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { gistOf, isLinkLine } = require("./durable");
+const { gistOf, isLinkLine, inferSettledMeta } = require("./durable");
 const { AGENT_NAME } = require("./agents");
 const { redactSecrets } = require("./redact");
 
@@ -23,7 +23,21 @@ function settledFrom(touched, classifier, options = {}) {
     if (!hit) continue;
     let entry = byPath.get(t.path);
     if (!entry) {
-      entry = { kind: hit.kind, path: t.path, name: displayName(t.path, hit.kind), where: hit.where, gists: [], excerpt: "", projects: [], ts: 0, isNew: false, prose: false, source: "agent" };
+      entry = {
+        kind: hit.kind,
+        path: t.path,
+        name: displayName(t.path, hit.kind),
+        where: hit.where,
+        gists: [],
+        excerpt: "",
+        projects: [],
+        agents: [],
+        trigger: "",
+        ts: 0,
+        isNew: false,
+        prose: false,
+        source: "agent",
+      };
       byPath.set(t.path, entry);
     }
     if (!entry.prose && t.added) entry.prose = String(t.added).split("\n").some((l) => l.trim() && !isLinkLine(l.trim()));
@@ -33,6 +47,8 @@ function settledFrom(touched, classifier, options = {}) {
       entry.excerpt = `${entry.excerpt} ${t.added.replace(/\s+/g, " ").trim()}`.trim().slice(0, EXCERPT_LIMIT);
     }
     if (t.project && !entry.projects.includes(t.project)) entry.projects.push(t.project);
+    if (t.agent && t.agent !== "inbox" && !entry.agents.includes(t.agent)) entry.agents.push(t.agent);
+    if (t.trigger === "user" || (!entry.trigger && t.trigger)) entry.trigger = t.trigger;
     if (t.ts > entry.ts) entry.ts = t.ts;
   }
   const out = [];
@@ -42,8 +58,12 @@ function settledFrom(touched, classifier, options = {}) {
     entry.isNew = st.birthtimeMs >= since;
     // Edits that only added links (to an index page, say) settled nothing.
     if (!entry.prose) continue;
+    const meta = inferSettledMeta(entry);
+    entry.agents = meta.agents;
+    entry.trigger = meta.trigger;
     out.push(entry);
   }
+
   out.sort((a, b) => b.ts - a.ts);
   return out;
 }

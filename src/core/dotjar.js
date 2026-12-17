@@ -7,7 +7,9 @@ const path = require("path");
 
 const config = require("./config");
 const ledger = require("./ledger");
-const { createClassifier } = require("./durable");
+const fs = require("fs");
+const { createClassifier, inferSettledMeta } = require("./durable");
+const { AGENT_NAME } = require("./agents");
 const { collectDay, dayWindow, windowForKey, appendCapture } = require("./sources");
 const { settledFrom, buildDigest } = require("./day");
 const { distill } = require("./distill");
@@ -143,7 +145,25 @@ function view(cfg, scanned) {
     skipped: decided.skipped,
     // The real today, so a carried-over card can say "yesterday" truthfully.
     todayKey,
-    settled: day.settled,
+    settled: (day.settled || []).map((s) => {
+      let fmSource = "";
+      if ((!s.agents || !s.agents.length) && s.path) {
+        try {
+          const head = fs.readFileSync(s.path, "utf8").slice(0, 600);
+          const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head);
+          const sm = m && /^source:\s*(.+)$/im.exec(m[1]);
+          if (sm) fmSource = sm[1].trim();
+        } catch {}
+      }
+      const meta = inferSettledMeta(s, fmSource);
+      return {
+        ...s,
+        agents: meta.agents,
+        agentNames: meta.agents.map((a) => AGENT_NAME[a] || a),
+        trigger: meta.trigger,
+      };
+    }),
+
     // What the day was spent on. Once distilled, each task says which part
     // was the person's own judgement and which was handed to an agent;
     // before that, the projects worked in stand in, sized by how much was asked.

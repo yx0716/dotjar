@@ -92,11 +92,11 @@
         },
       ],
       settled: [
-        { kind: "note", name: "重试与退避", title: "退避要加抖动，不然重试会凑成新的洪峰", more: 1, where: "工程/可靠性", isNew: false },
-        { kind: "note", name: "账本对账设计", title: "对账看流水，余额只是流水的缓存", more: 0, where: "工程/支付", isNew: true },
-        { kind: "rule", name: "CLAUDE.md", title: "提交前跑受影响模块的测试，别只跑改的那个文件", more: 0, where: "billing/ledger", isNew: false },
-        { kind: "memory", name: "偏好简短的提交说明", title: "提交说明写原因，不用复述改了什么", more: 0, where: "ledger", isNew: true },
-        { kind: "skill", name: "release-notes", title: "从合并记录生成发布说明", more: 2, where: "release-notes", isNew: false },
+        { kind: "note", name: "重试与退避", title: "退避要加抖动，不然重试会凑成新的洪峰", more: 1, where: "工程/可靠性", agents: ["codex"], agentNames: ["Codex"], trigger: "global-rule", isNew: false },
+        { kind: "note", name: "账本对账设计", title: "对账看流水，余额只是流水的缓存", more: 0, where: "工程/支付", agents: ["antigravity"], agentNames: ["Antigravity"], trigger: "global-rule", isNew: true },
+        { kind: "rule", name: "CLAUDE.md", title: "提交前跑受影响模块的测试，别只跑改的那个文件", more: 0, where: "billing/ledger", agents: ["claude-code"], agentNames: ["Claude Code"], trigger: "agent-proactive", isNew: false },
+        { kind: "memory", name: "偏好简短的提交说明", title: "提交说明写原因，不用复述改了什么", more: 0, where: "ledger", agents: ["claude-code"], agentNames: ["Claude Code"], trigger: "auto-memory", isNew: true },
+        { kind: "skill", name: "release-notes", title: "从合并记录生成发布说明", more: 2, where: "release-notes", agents: ["omp"], agentNames: ["omp"], trigger: "user", isNew: false },
       ],
       tasks: [
         { title: "重复扣款排查", effort: 5, human: "定幂等键该由谁生成", ai: "复现超时重试、写压测", doubt: "压测只覆盖了单实例", share: "high", from: "10:10", to: "12:20" },
@@ -387,11 +387,11 @@
         },
       ],
       settled: [
-        { kind: "note", name: "Retries and backoff", title: "Add jitter to backoff, or the retries line up into a new spike", more: 1, where: "eng/reliability", isNew: false },
-        { kind: "note", name: "Ledger reconciliation", title: "Reconcile against the journal; a balance is just a cache of it", more: 0, where: "eng/payments", isNew: true },
-        { kind: "rule", name: "CLAUDE.md", title: "Run the tests for every module the change touches, not just the edited file", more: 0, where: "billing/ledger", isNew: false },
-        { kind: "memory", name: "Prefers short commit messages", title: "Commit messages say why, not what changed", more: 0, where: "ledger", isNew: true },
-        { kind: "skill", name: "release-notes", title: "Draft release notes from the merge log", more: 2, where: "release-notes", isNew: false },
+        { kind: "note", name: "Retries and backoff", title: "Add jitter to backoff, or the retries line up into a new spike", more: 1, where: "eng/reliability", agents: ["codex"], agentNames: ["Codex"], trigger: "global-rule", isNew: false },
+        { kind: "note", name: "Ledger reconciliation", title: "Reconcile against the journal; a balance is just a cache of it", more: 0, where: "eng/payments", agents: ["antigravity"], agentNames: ["Antigravity"], trigger: "global-rule", isNew: true },
+        { kind: "rule", name: "CLAUDE.md", title: "Run the tests for every module the change touches, not just the edited file", more: 0, where: "billing/ledger", agents: ["claude-code"], agentNames: ["Claude Code"], trigger: "agent-proactive", isNew: false },
+        { kind: "memory", name: "Prefers short commit messages", title: "Commit messages say why, not what changed", more: 0, where: "ledger", agents: ["claude-code"], agentNames: ["Claude Code"], trigger: "auto-memory", isNew: true },
+        { kind: "skill", name: "release-notes", title: "Draft release notes from the merge log", more: 2, where: "release-notes", agents: ["omp"], agentNames: ["omp"], trigger: "user", isNew: false },
       ],
       tasks: [
         { title: "Double charge", effort: 5, human: "Decided who makes the idempotency key", ai: "Reproduced the retry, wrote the load test", doubt: "The load test ran on one instance only", share: "high", from: "10:10", to: "12:20" },

@@ -166,4 +166,73 @@ function addedFromUnifiedDiff(diff) {
   return out.join("\n");
 }
 
-module.exports = { KINDS, createClassifier, projectLabel, gistOf, cleanGist, isLinkLine, addedFromUnifiedDiff };
+const EXPLICIT_WRITE_ASK =
+  /(记下来|记录|记一下|记到|归档|存档|存个档|沉淀|落档|落盘|存进|存到|保存|写进|写到|写入|加进|加到|加入|补进|补到|整理.{0,12}(文档|笔记|课表|计划|目录)|总结为.{0,6}文档|准备一个目录|做\s*skills?|计入.{0,8}skills?|更新.{0,15}(skills?|笔记|知识库|物理图|rule|gemini\.md|claude\.md|agents\.md)|先改.*gemini\.md|修改全局\s*rule|\b(save|write|archive|record)\b.{0,16}\b(note|vault|memory|rule|skill|claude\.md|agents\.md|gemini\.md)\b)/i;
+
+function classifyWriteTrigger(filePath, userPrompt = "") {
+  const p = String(filePath || "");
+  if (p.includes("/memory/") && (p.includes("/.claude/") || p.includes("/.codex/"))) return "auto-memory";
+  if (userPrompt && EXPLICIT_WRITE_ASK.test(String(userPrompt))) return "user";
+  return "";
+}
+
+function inferAgentsFromPathOrSource(filePath, fmSource = "") {
+  const p = String(filePath || "").replace(/\\/g, "/");
+  const out = [];
+  const add = (a) => {
+    if (a && !out.includes(a)) out.push(a);
+  };
+  if (p.includes("/.claude/projects/") && p.includes("/memory/")) add("claude-code");
+  else if (p.includes("/.codex/")) add("codex");
+  else if (p.includes("/.cursor/")) add("cursor");
+  else if (p.includes("/.gemini/antigravity/") || p.includes("/.agents/skills/")) add("antigravity");
+  else if (p.includes("/.gemini/")) add("gemini-cli");
+  else if (p.includes("/.omp/")) add("omp");
+  else if (p.includes("/.qwen/")) add("qwen-code");
+  else if (p.includes("/.openclaw/")) add("openclaw");
+  else if (p.includes("/.codebuddy/")) add("codebuddy");
+
+  const src = String(fmSource || "");
+  if (src) {
+    if (/\bcodex\b/i.test(src)) add("codex");
+    if (/\bclaude\b/i.test(src)) add("claude-code");
+    if (/\bantigravity\b|\bgemini\b/i.test(src)) add("antigravity");
+    if (/\bcursor\b/i.test(src)) add("cursor");
+    if (/\bomp\b|\boh-my-pi\b/i.test(src)) add("omp");
+    if (/\bqwen\b/i.test(src)) add("qwen-code");
+    if (/\bopencode\b/i.test(src)) add("opencode");
+    if (/\bopenclaw\b/i.test(src)) add("openclaw");
+  }
+  return out;
+}
+
+function inferSettledMeta(entry, fmSource = "") {
+  const rawAgents = Array.isArray(entry && entry.agents) ? entry.agents.filter((a) => a && a !== "inbox") : [];
+  const agents = rawAgents.length ? [...new Set(rawAgents)] : inferAgentsFromPathOrSource(entry && entry.path, fmSource);
+  const kind = (entry && entry.kind) || "note";
+  let trigger = (entry && entry.trigger) || "";
+  if (!trigger || trigger === "rule-or-auto") {
+    const p = String((entry && entry.path) || "").replace(/\\/g, "/");
+    if (kind === "memory" || (p.includes("/memory/") && (p.includes("/.claude/") || p.includes("/.codex/")))) {
+      trigger = "auto-memory";
+    } else if (kind === "note") {
+      trigger = "global-rule";
+    } else if (kind === "rule" || kind === "skill") {
+      trigger = "agent-proactive";
+    }
+  }
+  return { agents, trigger };
+}
+
+module.exports = {
+  KINDS,
+  createClassifier,
+  projectLabel,
+  gistOf,
+  cleanGist,
+  isLinkLine,
+  addedFromUnifiedDiff,
+  classifyWriteTrigger,
+  inferSettledMeta,
+};
+

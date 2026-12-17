@@ -208,3 +208,51 @@ test("a kept note can be taken out of the library and put back; an agent's file 
   // Putting back never reaches outside dotjar's own trash.
   assert.throws(() => session.restoreToLibrary({ file: kept.file + "x", setAside: "/etc/hosts" }));
 });
+
+test("library splits curated takeaways and agent session writes into two columns with per-agent attribution", () => {
+  const home = freshHome();
+  const cfg = config.load();
+  const a = item("lesson", "幂等键由调用方签发", "**核心结论**：重试发生在不确定窗口");
+  ledger.saveDay(ledger.applyDistilled(ledger.loadDay("2026-06-11"), [a]));
+  ledger.keep("2026-06-11", a.id, config.depositDir(cfg));
+
+  const vault = path.join(home, "vault");
+  const claudeMemDir = path.join(home, ".claude/projects/demo/memory");
+  fs.mkdirSync(vault, { recursive: true });
+  fs.mkdirSync(claudeMemDir, { recursive: true });
+  const codexNote = path.join(vault, "SRT指标.md");
+  fs.writeFileSync(codexNote, '---\ncreated: 2026-06-11\nsource: "Codex 对话：SRT 与 LiveKit"\n---\n\n# SRT 指标归档\n正文\n');
+  const claudeMem = path.join(claudeMemDir, "feedback_pr.md");
+  fs.writeFileSync(claudeMem, "# PR 正文精简\n只写核心改动\n");
+  const agSkill = path.join(vault, "SKILL.md");
+  fs.writeFileSync(agSkill, "# 发版门禁\n检查签名\n");
+
+  ledger.saveDay(
+    ledger.snapshotSettled(ledger.loadDay("2026-06-11"), [
+      { kind: "note", name: "SRT指标", gists: ["SRT 指标归档"], where: "vault", path: codexNote, ts: 3, isNew: true },
+      { kind: "memory", name: "feedback_pr", gists: ["PR 正文精简"], where: "demo", path: claudeMem, ts: 2, isNew: true },
+      { kind: "skill", name: "SKILL", gists: ["发版门禁"], where: "gate", path: agSkill, agents: ["antigravity"], trigger: "user", ts: 1, isNew: true },
+    ])
+  );
+
+  const model = library.collect(cfg, "zh");
+  assert.deepEqual(
+    model.agentGroups.map((g) => [g.id, g.name, g.count]),
+    [
+      ["antigravity", "Antigravity", 1],
+      ["claude-code", "Claude Code", 1],
+      ["codex", "Codex", 1],
+    ]
+  );
+
+  const zhHtml = library.renderPage(model, new Date(2026, 5, 11, 19, 0));
+  assert.ok(zhHtml.includes('class="lib-split"'));
+  assert.ok(zhHtml.includes("我们收下的沉淀") && zhHtml.includes("Agent 会话写入"));
+  assert.ok(zhHtml.includes('data-agent-filter="codex"') && zhHtml.includes('data-agent-filter="claude-code"') && zhHtml.includes('data-agent-filter="antigravity"'));
+  assert.ok(zhHtml.includes("全局规则触发") && zhHtml.includes("内置记忆") && zhHtml.includes("显式指令"));
+
+  const enModel = library.collect(cfg, "en");
+  const enHtml = library.renderPage(enModel, new Date(2026, 5, 11, 19, 0));
+  assert.ok(enHtml.includes("Curated takeaways") && enHtml.includes("Agent session writes"));
+  assert.ok(enHtml.includes("Global rule") && enHtml.includes("Auto-memory") && enHtml.includes("Explicit ask"));
+});

@@ -13,7 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 
-const { projectLabel, addedFromUnifiedDiff } = require("./durable");
+const { projectLabel, addedFromUnifiedDiff, classifyWriteTrigger } = require("./durable");
 const { CLAUDE_COMPATIBLE, createReaders } = require("./agents");
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -626,9 +626,21 @@ function finalizeTimes(session) {
   session.firstTs = session.turns.length ? session.turns[0].ts : null;
   const lastTurn = session.turns[session.turns.length - 1];
   session.lastTs = lastTurn ? lastTurn.endTs || lastTurn.ts : null;
-  for (const t of session.touched) t.project = session.project;
+  for (const t of session.touched) {
+    t.project = session.project;
+    if (session.agent && session.agent !== "inbox") t.agent = session.agent;
+    if (!t.trigger) {
+      let turn = null;
+      for (const tr of session.turns) {
+        if (tr.user && (!t.ts || !tr.ts || tr.ts <= t.ts + 5000)) turn = tr;
+      }
+      if (!turn && lastTurn) turn = lastTurn;
+      t.trigger = classifyWriteTrigger(t.path, turn ? turn.user : "") || "rule-or-auto";
+    }
+  }
   return session;
 }
+
 
 const otherAgents = createReaders({ newSession, pushTurn, setReply, cleanHumanText, inWindow });
 

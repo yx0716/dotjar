@@ -140,6 +140,7 @@ test("the prompt asks for four kinds of thing, each tied to a moment of the day"
   // Advice has to point at what happened; advice that fits any day is left out.
   assert.ok(zh.includes("每一条都要指得出今天的哪一幕"));
   assert.ok(zh.includes("放到哪天都成立的话也不算"));
+  assert.ok(zh.includes("与会话内归档错位互补") && zh.includes("不要复述底层技术说明书"));
   // What to say next time comes ready to copy; a blind spot comes as a question to ask.
   assert.ok(zh.includes("**下次这样说**") && zh.includes("**一劳永逸**") && zh.includes("**下次问这一句**"));
   // Something nobody raised may be offered, marked as not yet checked.

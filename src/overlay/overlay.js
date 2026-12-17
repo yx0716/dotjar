@@ -83,6 +83,7 @@
     focusId: null,
     editingCardId: null,
     cardDrafts: new Map(), // itemId -> { title, payoff, draft }
+    settledAgent: "all",
     toast: null, // { text, undoId, skipId }
     distillStart: 0,
     busy: false,
@@ -190,13 +191,20 @@
     if (!v) return [];
     return [
       ...v.kept.map((k) => ({ id: k.id, kind: k.kind, title: k.title, where: T.mine, path: k.file, rating: k.rating || null, by: "you" })),
-      ...v.settled.map((s) => ({
-        by: "agent",
-        kind: s.kind,
-        title: s.title,
-        where: (s.title !== s.name ? s.name : s.isNew ? T.rowNew : T.rowUpdated) + (s.more ? T.rowMore(s.more) : ""),
-        path: s.path,
-      })),
+      ...v.settled.map((s) => {
+        const agents = Array.isArray(s.agents) && s.agents.length ? s.agents : ["unknown"];
+        const agentNames = Array.isArray(s.agentNames) && s.agentNames.length ? s.agentNames : [];
+        return {
+          by: "agent",
+          kind: s.kind,
+          title: s.title,
+          where: (s.title !== s.name ? s.name : s.isNew ? T.rowNew : T.rowUpdated) + (s.more ? T.rowMore(s.more) : ""),
+          path: s.path,
+          agents,
+          agentNames,
+          trigger: s.trigger || "",
+        };
+      }),
     ];
   }
 
@@ -790,35 +798,117 @@
     if (!rows.length) {
       return lead(T.noneToday, `<p class="lead-text">${esc(T.settledHint)}</p>`);
     }
+    const mineRows = rows.filter((r) => r.by === "you");
+    const agentRows = rows.filter((r) => r.by === "agent");
+    const agentCounts = new Map();
+    const agentLabelMap = new Map();
+    for (const r of agentRows) {
+      r.agents.forEach((id, idx) => {
+        agentCounts.set(id, (agentCounts.get(id) || 0) + 1);
+        if (!agentLabelMap.has(id)) {
+          agentLabelMap.set(id, id === "unknown" ? T.agentUnknown : (r.agentNames && r.agentNames[idx]) || id);
+        }
+      });
+    }
+    if (state.settledAgent !== "all" && !agentCounts.has(state.settledAgent)) {
+      state.settledAgent = "all";
+    }
+    const filteredAgentRows =
+      state.settledAgent === "all" ? agentRows : agentRows.filter((r) => r.agents.includes(state.settledAgent));
+
+    const agentChips =
+      agentRows.length > 0
+        ? `<div class="settled-ag-bar">
+            <button class="settled-ag-chip${state.settledAgent === "all" ? " is-on" : ""}" type="button" data-settled-agent="all">${esc(T.agentAll)} <b>${agentRows.length}</b></button>
+            ${[...agentCounts.entries()]
+              .sort((a, b) => (a[0] === "unknown") - (b[0] === "unknown") || b[1] - a[1])
+              .map(
+                ([id, count]) =>
+                  `<button class="settled-ag-chip${state.settledAgent === id ? " is-on" : ""}" type="button" data-settled-agent="${esc(id)}" data-ag="${esc(id)}"><i class="ag-dot"></i>${esc(
+                    agentLabelMap.get(id) || id
+                  )} <b>${count}</b></button>`
+              )
+              .join("")}
+          </div>`
+        : "";
+
     el.stage.innerHTML = `
-      <section class="card is-list">
+      <section class="card is-list is-settled-split">
         <h2 class="card-title">${esc(T.doneToday(rows.length))}</h2>
-        <ul class="rows">
-          ${rows
-            .map(
-              (r) => `
-            <li class="settled-item">
-              <button class="row${r.by === "agent" ? " by-agent" : ""}" type="button" data-kind="${esc(r.kind)}"${r.path ? ` data-path="${esc(r.path)}"` : ""} title="${esc(T.openLib(T))}">
-                <i class="dot"></i>
-                <span class="row-title">${esc(r.title)}</span>
-                <span class="row-where">${esc(r.where)}</span>
-              </button>
-              ${
-                r.by === "you" && r.id
-                  ? `<span class="settled-rate" data-rate-target="${esc(r.id)}">${[1, 2, 3, 4, 5]
-                      .map((n) => {
-                        const sc = (r.rating && r.rating.score) || 0;
-                        return `<button class="rate-gem${sc >= n ? " is-lit" : ""}${sc === n ? " is-exact" : ""}" type="button" data-settled-score="${n}" data-item-id="${esc(
+        <div class="settled-cols">
+          <div class="settled-col is-mine">
+            <header class="settled-col-head">
+              <h3><i class="settled-col-mark is-mine"></i>${esc(T.colMineTitle)} <b>${mineRows.length}</b></h3>
+              <p>${esc(T.colMineSub)}</p>
+            </header>
+            ${
+              mineRows.length
+                ? `<ul class="rows">
+                    ${mineRows
+                      .map(
+                        (r) => `
+                      <li class="settled-item">
+                        <button class="row" type="button" data-kind="${esc(r.kind)}"${r.path ? ` data-path="${esc(r.path)}"` : ""} title="${esc(T.openLib(T))}">
+                          <i class="dot"></i>
+                          <span class="row-title">${esc(r.title)}</span>
+                          <span class="row-where">${esc(T.kinds[r.kind] || r.where)}</span>
+                        </button>
+                        ${
                           r.id
-                        )}" title="${esc(T.rateScoreTitle(n))}" aria-label="${esc(T.rateScoreTitle(n))}">◆</button>`;
+                            ? `<span class="settled-rate" data-rate-target="${esc(r.id)}">${[1, 2, 3, 4, 5]
+                                .map((n) => {
+                                  const sc = (r.rating && r.rating.score) || 0;
+                                  return `<button class="rate-gem${sc >= n ? " is-lit" : ""}${sc === n ? " is-exact" : ""}" type="button" data-settled-score="${n}" data-item-id="${esc(
+                                    r.id
+                                  )}" title="${esc(T.rateScoreTitle(n))}" aria-label="${esc(T.rateScoreTitle(n))}">◆</button>`;
+                                })
+                                .join("")}</span>`
+                            : ""
+                        }
+                      </li>`
+                      )
+                      .join("")}
+                  </ul>`
+                : `<p class="settled-col-empty">${esc(T.colMineEmpty)}</p>`
+            }
+          </div>
+          <div class="settled-col is-agents">
+            <header class="settled-col-head">
+              <h3><i class="settled-col-mark is-agent"></i>${esc(T.colAgentTitle)} <b>${agentRows.length}</b></h3>
+              <p>${esc(T.colAgentSub)}</p>
+              ${agentChips}
+            </header>
+            ${
+              filteredAgentRows.length
+                ? `<ul class="rows">
+                    ${filteredAgentRows
+                      .map((r) => {
+                        const agBadges = r.agents
+                          .map((id, idx) => {
+                            const lbl = id === "unknown" ? T.agentUnknown : (r.agentNames && r.agentNames[idx]) || id;
+                            return `<span class="row-ag-pill" data-ag="${esc(id)}">${esc(lbl)}</span>`;
+                          })
+                          .join("");
+                        const trigLbl = r.trigger && T.writeTriggers && T.writeTriggers[r.trigger] ? T.writeTriggers[r.trigger] : "";
+                        return `
+                      <li class="settled-item is-agent-row">
+                        <button class="row by-agent" type="button" data-kind="${esc(r.kind)}"${r.path ? ` data-path="${esc(r.path)}"` : ""} title="${esc(T.openLib(T))}">
+                          <i class="dot"></i>
+                          <span class="row-main">
+                            <span class="row-title">${esc(r.title)}</span>
+                            <span class="row-sub">${agBadges}<span class="row-kind-tag">${esc(T.kinds[r.kind] || r.kind)}</span>${
+                              trigLbl ? `<span class="row-trig-tag" data-trig="${esc(r.trigger)}">${esc(trigLbl)}</span>` : ""
+                            }<span class="row-where">${esc(r.where)}</span></span>
+                          </span>
+                        </button>
+                      </li>`;
                       })
-                      .join("")}</span>`
-                  : ""
-              }
-            </li>`
-            )
-            .join("")}
-        </ul>
+                      .join("")}
+                  </ul>`
+                : `<p class="settled-col-empty">${esc(T.colAgentEmpty)}</p>`
+            }
+          </div>
+        </div>
       </section>`;
   }
 
@@ -2209,6 +2299,14 @@
     if (settledScoreBtn) {
       return void applyItemRating(settledScoreBtn.dataset.itemId, { score: Number(settledScoreBtn.dataset.settledScore), toggle: true }, true);
     }
+    const settledAgBtn = e.target.closest("[data-settled-agent]");
+    if (settledAgBtn) {
+      const target = settledAgBtn.dataset.settledAgent || "all";
+      state.settledAgent = target === state.settledAgent && target !== "all" ? "all" : target;
+      renderStage();
+      return;
+    }
+
     const copySnippetBtn = e.target.closest("[data-copy-snippet]");
     if (copySnippetBtn) {
       await api.copy(copySnippetBtn.dataset.copySnippet);

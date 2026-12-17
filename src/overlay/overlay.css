@@ -1823,11 +1823,193 @@ kbd {
   }
 }
 
-/* What settled today, as a list. */
+/* What settled today, as a two-column split board. */
 .card.is-list {
-  padding-bottom: 14px;
+  padding-bottom: 18px;
+}
+.card.is-settled-split {
+  width: min(1160px, 100vw - 2 * var(--gutter));
+}
+.settled-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 18px;
+  margin-top: 16px;
+}
+.settled-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 15px 16px 12px;
+  border-radius: 18px;
+  background: rgb(6 11 28 / 0.45);
+  border: 1px solid var(--line);
+}
+.settled-col-head {
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line);
+}
+.settled-col-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: calc(16px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--ink);
+}
+.settled-col-head h3 b {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--fill-strong);
+  font: 600 12px/1.4 var(--round);
+  color: var(--soft);
+}
+.settled-col-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.settled-col-mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.settled-col-mark.is-mine {
+  background: var(--craft);
+  clip-path: var(--star);
+}
+.settled-col-mark.is-agent {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--strategy);
+}
+.settled-col-empty {
+  margin: 22px 4px;
+  font-size: 13.5px;
+  color: var(--faint);
+}
+.settled-ag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.settled-ag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.03);
+  font-size: 12px;
+  color: var(--soft);
+  transition: background 0.14s, color 0.14s;
+}
+.settled-ag-chip b {
+  font: 600 11px/1 var(--round);
+  color: var(--faint);
+}
+.settled-ag-chip:hover {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+.settled-ag-chip.is-on {
+  background: var(--solid);
+  border-color: transparent;
+  color: var(--on-solid);
+}
+.settled-ag-chip.is-on b {
+  color: inherit;
+  opacity: 0.7;
+}
+.ag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ag-c, var(--lesson));
+}
+[data-ag="claude-code"] { --ag-c: #f59e0b; }
+[data-ag="codex"] { --ag-c: #34d399; }
+[data-ag="antigravity"] { --ag-c: #a78bfa; }
+[data-ag="omp"] { --ag-c: #38bdf8; }
+[data-ag="cursor"] { --ag-c: #60a5fa; }
+[data-ag="gemini-cli"] { --ag-c: #818cf8; }
+[data-ag="qwen-code"] { --ag-c: #f472b6; }
+[data-ag="opencode"], [data-ag="openclaw"], [data-ag="codebuddy"] { --ag-c: #2dd4bf; }
+[data-ag="unknown"] { --ag-c: #94a3b8; }
+.settled-col .rows {
+  margin: 10px -8px 0;
+}
+.row.by-agent {
+  grid-template-columns: 13px minmax(0, 1fr);
+}
+.row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.row-ag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ag-c, var(--lesson)) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ag-c, var(--lesson)) 38%, transparent);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--ag-c, var(--lesson)) 76%, #fff);
+}
+.row-ag-pill::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ag-c, var(--lesson));
+}
+.row-kind-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--k, var(--lesson)) 15%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--k, var(--soft));
+}
+.row-trig-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 0.055);
+  font-size: 11px;
+  color: var(--faint);
+}
+.row-trig-tag[data-trig="global-rule"] {
+  color: #93c5fd;
+  background: rgb(59 130 246 / 0.13);
+}
+.row-trig-tag[data-trig="auto-memory"] {
+  color: #fcd34d;
+  background: rgb(245 158 11 / 0.13);
+}
+@media (max-width: 900px) {
+  .settled-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .rows {
+
   flex: 1;
   min-height: 0;
   margin: 18px -14px 0;
